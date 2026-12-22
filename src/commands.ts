@@ -1,6 +1,7 @@
+import { existsSync } from "node:fs";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import type { AutocompleteItem } from "@earendil-works/pi-tui";
-import { buildDefaultConfigForRoot, slugify } from "./config.ts";
+import { buildDefaultConfigForRoot, saveProjectWorkstreamsRoot, slugify } from "./config.ts";
 import { countWarningOrErrorDrift } from "./schema/validator.ts";
 import {
   appendStatusLog,
@@ -22,7 +23,8 @@ const SUBCOMMANDS: Array<{ value: string; description: string }> = [
   { value: "use", description: "Bind session to a workstream slug" },
   { value: "off", description: "Detach session from active workstream" },
   { value: "new", description: "Create a new canonical workstream (supports --from <ISSUE>)" },
-  { value: "init", description: "Initialize project_docs/workstreams/ in this repo" },
+  { value: "root", description: "Set the workstreams root folder (saves to .pi/workstreams.json)" },
+  { value: "init", description: "Initialize a workstreams root folder in this repo" },
   { value: "log", description: "Append a dated progress entry to status.md" },
   { value: "sync", description: "Reconcile plan/context/handoff/index headers & overview" },
   { value: "lint", description: "Validate active workstream format & cross-file drift" },
@@ -67,7 +69,7 @@ function sendOrQueueAgentPrompt(pi: ExtensionAPI, ctx: ExtensionCommandContext, 
 
 export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSessionStore): void {
   pi.registerCommand("ws", {
-    description: "Workstream dashboard & commands (/ws [use|off|new|log|sync|lint|migrate|handoff|archive|link|pull|reconcile|publish|issue|who])",
+    description: "Workstream dashboard & commands (/ws [use|off|new|root|init|log|sync|lint|migrate|handoff|archive|link|pull|reconcile|publish|issue|who])",
     getArgumentCompletions(argumentPrefix: string): AutocompleteItem[] | null {
       const parts = argumentPrefix.split(/\s+/);
       const snap = store.getSnapshot();
@@ -121,12 +123,44 @@ export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSe
       const rest = spaceIdx === -1 ? "" : trimmed.slice(spaceIdx + 1).trim();
 
       switch (sub) {
+        case "root": {
+          let rootInput = rest;
+          if (!rootInput) {
+            const currentRoot = store.getSnapshot().config?.root ?? "workstreams";
+            const entered = await ctx.ui.input(
+              "Workstreams root folder (relative to cwd or absolute):",
+              currentRoot,
+            );
+            if (!entered?.trim()) return;
+            rootInput = entered.trim();
+          }
+          const saved = saveProjectWorkstreamsRoot(ctx.cwd, rootInput);
+          if (!existsSync(saved.config.root)) {
+            const createNow = await ctx.ui.confirm(
+              `Create '${saved.config.root}'?`,
+              "Folder does not exist yet. Initialize active/, completed/, and active/README.md?",
+            );
+            if (createNow) {
+              await initWorkstreamsRoot(saved.config);
+            }
+          }
+          store.setConfig(saved.config);
+          ctx.ui.notify(
+            `Workstreams root set to ${saved.config.root} (saved in ${saved.configPath})`,
+            "info",
+          );
+          return;
+        }
+
         case "init": {
           const rootDir = rest || `${ctx.cwd}/project_docs/workstreams`;
-          const cfg = buildDefaultConfigForRoot(rootDir, ctx.cwd);
-          await initWorkstreamsRoot(cfg);
-          store.setConfig(cfg);
-          ctx.ui.notify(`Initialized workstreams root at ${cfg.root}`, "info");
+          const saved = saveProjectWorkstreamsRoot(ctx.cwd, rootDir);
+          await initWorkstreamsRoot(saved.config);
+          store.setConfig(saved.config);
+          ctx.ui.notify(
+            `Initialized workstreams root at ${saved.config.root} (saved in ${saved.configPath})`,
+            "info",
+          );
           return;
         }
 

@@ -6,10 +6,13 @@
 
 - Fixed `/ws` overlay `Plan` tab viewport scrolling so moving the task cursor past the bottom or top edge scrolls the viewport smoothly, keeps nearby phase headings visible, allows scrolling down to trailing drift warnings, and supports `PgUp`/`PgDn`/`Home`/`End` plus a live scroll position indicator in the divider.
 - Fixed two-pane overlay right-column width calculation so the right border is never clipped.
-- Changed default widget toggle shortcut from `alt+w` to `alt+shift+w` to avoid colliding with `pi-btw`, and made shortcuts (`workstreams.shortcuts.dashboard`, `workstreams.shortcuts.toggleWidget`), `widgetPlacement`, and `autoInjectContext` configurable via `~/.pi/agent/settings.json`, `<repo>/.pi/settings.json`, and `.pi/workstreams.json` (with `"off"` to disable).
+- Fixed keybinding ambiguity in `/ws` when no root is configured: `R` now sets/changes the workstreams root folder (saving to `.pi/workstreams.json`), while `n` creates a new workstream (prompting for the root first if unset).
+- Changed default widget toggle shortcut from `alt+w` to `alt+shift+w` to avoid colliding with `pi-btw`, and made shortcuts (`workstreams.shortcuts.dashboard`, `workstreams.shortcuts.toggleWidget`), `root`, `widgetPlacement`, and `autoInjectContext` configurable via `~/.pi/agent/settings.json`, `<repo>/.pi/settings.json`, and `.pi/workstreams.json` (with `"off"` to disable).
 - Preserved active workstream bindings across `pi-context` `context_compact` branch jumps (`branch_summary.fromId` traversal + silent `carriedOver` entry).
 
 ### Added
+
+- Auto-discovery of top-level `workstreams/` folders (both standard `active/`/`completed/` and flat `<root>/<slug>/` layouts), configurable `workstreams.root` in `settings.json`, `/ws root [path]`, and `R` in the `/ws` overlay.
 
 - Cross-session presence registry (`~/.pi/agent/workstream-presence.json`) with PID + heartbeat staleness pruning and read-only `pi-side-agents` augmentation (`.pi/side-agents/registry.json`), surfaced in the `/ws` overlay list & detail pane, `belowEditor` widget, `/ws who`, and `workstream` `list`/`inspect`.
 - Interactive tracker drift reconciliation in the `/ws` `[5 Issues]` tab (`Space` applies selected drift, `x`/`X` checks off remote-Done tasks in `plan.md`, `i`/`I` imports unlinked Epic children into `plan.md` + `context.md`), alongside `/ws reconcile` and `workstream({ action: "reconcile" })`.

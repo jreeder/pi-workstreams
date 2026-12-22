@@ -5,16 +5,18 @@ import { join } from "node:path";
 import test from "node:test";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import {
+  buildDefaultConfigForRoot,
   DEFAULT_DASHBOARD_SHORTCUT,
   DEFAULT_WIDGET_TOGGLE_SHORTCUT,
   discoverWorkstreamsConfig,
   formatShortcutHint,
   isValidShortcutSpec,
   loadWorkstreamUserSettings,
+  saveProjectWorkstreamsRoot,
 } from "../src/config.ts";
 import workstreamsExtension from "../src/index.ts";
+import { listWorkstreams } from "../src/schema/parser.ts";
 import { createWorkstream } from "../src/schema/writer.ts";
-import { buildDefaultConfigForRoot } from "../src/config.ts";
 import { renderWorkstreamWidgetLines } from "../src/ui/widget.ts";
 
 const plainTheme = {
@@ -175,6 +177,63 @@ test("workstreamsExtension registers configured shortcuts from PI_CODING_AGENT_D
     } else {
       process.env.PI_CODING_AGENT_DIR = prevAgentDir;
     }
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test("discovers top-level workstreams/ (standard and flat), respects settings.json workstreams.root, and persists saveProjectWorkstreamsRoot", () => {
+  const workspace = mkdtempSync(join(tmpdir(), "pi-ws-root-"));
+  try {
+    const agentDir = join(workspace, "agent");
+    mkdirSync(agentDir, { recursive: true });
+
+    // 1. Standard top-level <cwd>/workstreams/active/
+    const repoStd = join(workspace, "repo-std");
+    mkdirSync(join(repoStd, "workstreams", "active", "stream-a"), { recursive: true });
+    writeFileSync(join(repoStd, "workstreams", "active", "stream-a", "plan.md"), "## Phase 1 — Init\n- [ ] Task\n");
+    const stdCfg = discoverWorkstreamsConfig(repoStd, { agentDir });
+    assert.ok(stdCfg);
+    assert.equal(stdCfg.root, join(repoStd, "workstreams"));
+    assert.equal(stdCfg.activeDir, join(repoStd, "workstreams", "active"));
+    assert.equal(listWorkstreams(stdCfg).length, 1);
+
+    // 2. Flat top-level <cwd>/workstreams/<slug>/ with completed/ sibling
+    const repoFlat = join(workspace, "repo-flat");
+    mkdirSync(join(repoFlat, "workstreams", "feat-x"), { recursive: true });
+    mkdirSync(join(repoFlat, "workstreams", "completed", "old-y"), { recursive: true });
+    writeFileSync(join(repoFlat, "workstreams", "feat-x", "plan.md"), "## Phase 1 — Build\n- [ ] Do X\n");
+    writeFileSync(join(repoFlat, "workstreams", "completed", "old-y", "plan.md"), "## Phase 1 — Done\n- [x] Done Y\n");
+    const flatCfg = discoverWorkstreamsConfig(repoFlat, { agentDir });
+    assert.ok(flatCfg);
+    assert.equal(flatCfg.root, join(repoFlat, "workstreams"));
+    assert.equal(flatCfg.activeDir, join(repoFlat, "workstreams"));
+    const flatList = listWorkstreams(flatCfg, { includeCompleted: true });
+    assert.deepEqual(
+      flatList.map((w) => `${w.dirState}:${w.slug}`),
+      ["active:feat-x", "completed:old-y"],
+    );
+
+    // 3. Explicit workstreams.root in project .pi/settings.json
+    const repoCustom = join(workspace, "repo-custom");
+    mkdirSync(join(repoCustom, ".pi"), { recursive: true });
+    mkdirSync(join(repoCustom, "custom-ws", "active"), { recursive: true });
+    writeFileSync(
+      join(repoCustom, ".pi", "settings.json"),
+      JSON.stringify({ workstreams: { root: "custom-ws" } }),
+      "utf8",
+    );
+    const customCfg = discoverWorkstreamsConfig(repoCustom, { agentDir });
+    assert.ok(customCfg);
+    assert.equal(customCfg.root, join(repoCustom, "custom-ws"));
+
+    // 4. saveProjectWorkstreamsRoot writes .pi/workstreams.json and auto-detects flat layout
+    const saved = saveProjectWorkstreamsRoot(repoFlat, "workstreams");
+    assert.equal(saved.config.root, join(repoFlat, "workstreams"));
+    assert.equal(saved.config.activeDir, join(repoFlat, "workstreams"));
+    const reloaded = discoverWorkstreamsConfig(repoFlat, { agentDir });
+    assert.ok(reloaded);
+    assert.equal(reloaded.activeDir, join(repoFlat, "workstreams"));
+  } finally {
     rmSync(workspace, { recursive: true, force: true });
   }
 });

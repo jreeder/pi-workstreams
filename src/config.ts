@@ -1,14 +1,17 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TrackerConfig, WorkstreamsProjectConfig } from "./schema/model.ts";
 
 const CONVENTIONAL_ROOTS = [
+  "workstreams",
   "project_docs/workstreams",
   "docs/workstreams",
   ".workstreams",
 ] as const;
+
+const WORKSTREAM_DOC_MARKERS = ["context.md", "plan.md", "status.md", "handoff.md"] as const;
 
 export const DEFAULT_DASHBOARD_SHORTCUT = "ctrl+shift+w";
 export const DEFAULT_WIDGET_TOGGLE_SHORTCUT = "alt+shift+w";
@@ -26,11 +29,14 @@ export interface ResolvedWorkstreamShortcuts {
 
 export interface WorkstreamUserSettings {
   shortcuts: ResolvedWorkstreamShortcuts;
+  root?: string;
+  rootBaseDir?: string;
   widgetPlacement?: "belowEditor" | "aboveEditor";
   autoInjectContext?: boolean;
 }
 
 interface RawWorkstreamsSettingsBlock {
+  root?: unknown;
   shortcuts?: {
     dashboard?: unknown;
     toggleWidget?: unknown;
@@ -168,8 +174,13 @@ function findNearestProjectConfigFile(startCwd: string): { projectDir: string; f
 function applySettingsLayer(
   target: WorkstreamUserSettings,
   layer: RawWorkstreamsSettingsBlock | null,
+  baseDir?: string,
 ): void {
   if (!layer) return;
+  if (typeof layer.root === "string" && layer.root.trim().length > 0) {
+    target.root = layer.root.trim();
+    target.rootBaseDir = baseDir;
+  }
   if (layer.widgetPlacement === "belowEditor" || layer.widgetPlacement === "aboveEditor") {
     target.widgetPlacement = layer.widgetPlacement;
   }
@@ -195,7 +206,7 @@ export function loadWorkstreamUserSettings(options: {
   cwd?: string;
   agentDir?: string;
 } = {}): WorkstreamUserSettings {
-  const cwd = options.cwd ?? process.cwd();
+  const cwd = resolve(options.cwd ?? process.cwd());
   const agentDir = options.agentDir ?? getAgentConfigDir();
   const resolved: WorkstreamUserSettings = {
     shortcuts: {
@@ -204,18 +215,24 @@ export function loadWorkstreamUserSettings(options: {
     },
   };
 
-  applySettingsLayer(resolved, extractSettingsBlock(join(agentDir, "settings.json")));
-  applySettingsLayer(resolved, extractSettingsBlock(join(resolve(cwd), ".pi", "settings.json")));
+  applySettingsLayer(resolved, extractSettingsBlock(join(agentDir, "settings.json")), cwd);
+  applySettingsLayer(resolved, extractSettingsBlock(join(cwd, ".pi", "settings.json")), cwd);
 
   const nearestProject = findNearestProjectConfigFile(cwd);
   if (nearestProject) {
     const raw = readJsonFile<RawProjectConfigFile>(nearestProject.filePath);
     if (raw && isPlainObject(raw)) {
-      applySettingsLayer(resolved, raw as RawWorkstreamsSettingsBlock);
+      applySettingsLayer(resolved, raw as RawWorkstreamsSettingsBlock, nearestProject.projectDir);
     }
   }
 
   return resolved;
+}
+
+function expandTilde(p: string): string {
+  if (p === "~") return homedir();
+  if (p.startsWith("~/")) return join(homedir(), p.slice(2));
+  return p;
 }
 
 function isDirectory(p: string): boolean {
@@ -236,20 +253,111 @@ function readJsonFile<T>(p: string): T | null {
 }
 
 function resolveMaybeRelative(baseDir: string, target: string): string {
-  return isAbsolute(target) ? target : resolve(baseDir, target);
+  const expanded = expandTilde(target.trim());
+  return isAbsolute(expanded) ? resolve(expanded) : resolve(baseDir, expanded);
+}
+
+function hasDirectWorkstreamSubdirs(dir: string): boolean {
+  if (!isDirectory(dir)) return false;
+  let entries: string[];
+  try {
+    entries = readdirSync(dir);
+  } catch {
+    return false;
+  }
+  for (const name of entries) {
+    if (name.startsWith(".") || name === "active" || name === "completed") continue;
+    const sub = join(dir, name);
+    if (!isDirectory(sub)) continue;
+    if (WORKSTREAM_DOC_MARKERS.some((marker) => existsSync(join(sub, marker)))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function looksLikeWorkstreamsRoot(dir: string): boolean {
+  if (!isDirectory(dir)) return false;
+  return (
+    isDirectory(join(dir, "active")) ||
+    isDirectory(join(dir, "completed")) ||
+    hasDirectWorkstreamSubdirs(dir)
+  );
+}
+
+function resolveRootLayout(root: string): {
+  activeDir: string;
+  completedDir: string;
+  indexFile: string;
+  flat: boolean;
+} {
+  const standardActive = join(root, "active");
+  const completedDir = join(root, "completed");
+  if (!isDirectory(standardActive) && hasDirectWorkstreamSubdirs(root)) {
+    return {
+      activeDir: root,
+      completedDir,
+      indexFile: join(root, "README.md"),
+      flat: true,
+    };
+  }
+  return {
+    activeDir: standardActive,
+    completedDir,
+    indexFile: join(standardActive, "README.md"),
+    flat: false,
+  };
 }
 
 /**
- * Walk upward from `startCwd` looking for either:
+ * Persist an explicit workstreams root into `<projectDir>/.pi/workstreams.json`,
+ * preserving any other settings already in that file.
+ */
+export function saveProjectWorkstreamsRoot(
+  projectDir: string,
+  rootPath: string,
+  options: { flat?: boolean } = {},
+): { configPath: string; config: WorkstreamsProjectConfig } {
+  const resolvedProject = resolve(projectDir);
+  const resolvedRoot = resolveMaybeRelative(resolvedProject, rootPath);
+  const configPath = join(resolvedProject, ".pi", "workstreams.json");
+
+  const existing = existsSync(configPath) ? readJsonFile<Record<string, unknown>>(configPath) : null;
+  const next: Record<string, unknown> = existing && isPlainObject(existing) ? { ...existing } : {};
+
+  const rel = relative(resolvedProject, resolvedRoot);
+  const useRelative = rel.length > 0 && !rel.startsWith("..") && !isAbsolute(rel);
+  next.root = useRelative ? rel : resolvedRoot;
+
+  const layout = resolveRootLayout(resolvedRoot);
+  const isFlat = options.flat ?? layout.flat;
+  if (isFlat) {
+    next.activeDir = ".";
+    next.indexFile = "README.md";
+  } else {
+    delete next.activeDir;
+    delete next.indexFile;
+  }
+
+  mkdirSync(dirname(configPath), { recursive: true });
+  writeFileSync(configPath, `${JSON.stringify(next, null, 2)}\n`, "utf8");
+
+  const config = buildDefaultConfigForRoot(resolvedRoot, resolvedProject);
+  return { configPath, config };
+}
+
+/**
+ * Walk upward from `startCwd` looking for:
  * 1. Explicit `.pi/workstreams.json`
- * 2. Conventional workstreams directories (`project_docs/workstreams`, `docs/workstreams`, `.workstreams`)
- * Stops at filesystem root or home directory boundary when no config is found.
+ * 2. Configured `"workstreams.root"` in `<cwd>/.pi/settings.json` or `~/.pi/agent/settings.json`
+ * 3. Conventional workstreams directories (`workstreams`, `project_docs/workstreams`, `docs/workstreams`, `.workstreams`)
+ * Stops at filesystem root when no config is found.
  */
 export function discoverWorkstreamsConfig(
   startCwd: string,
   options: { agentDir?: string } = {},
 ): WorkstreamsProjectConfig | null {
-  let current = resolve(startCwd);
+  const current = resolve(startCwd);
   const visited = new Set<string>();
   const userSettings = loadWorkstreamUserSettings({ cwd: current, agentDir: options.agentDir });
 
@@ -262,9 +370,12 @@ export function discoverWorkstreamsConfig(
       const raw = readJsonFile<RawProjectConfigFile>(configPath);
       if (raw) {
         const root = resolveMaybeRelative(dir, raw.root ?? "project_docs/workstreams");
-        const activeDir = resolveMaybeRelative(root, raw.activeDir ?? "active");
-        const completedDir = resolveMaybeRelative(root, raw.completedDir ?? "completed");
-        const indexFile = resolveMaybeRelative(root, raw.indexFile ?? join("active", "README.md"));
+        const layout = resolveRootLayout(root);
+        const activeDir = raw.activeDir ? resolveMaybeRelative(root, raw.activeDir) : layout.activeDir;
+        const completedDir = raw.completedDir
+          ? resolveMaybeRelative(root, raw.completedDir)
+          : layout.completedDir;
+        const indexFile = raw.indexFile ? resolveMaybeRelative(root, raw.indexFile) : layout.indexFile;
         const customTemplates = raw.templatesDir
           ? resolveMaybeRelative(dir, raw.templatesDir)
           : join(dir, ".pi", "workstreams", "templates");
@@ -285,29 +396,34 @@ export function discoverWorkstreamsConfig(
     dir = parent;
   }
 
-  // Second pass: check conventional directories up the tree
+  // Second pass: explicit `workstreams.root` from project or global settings.json
+  if (userSettings.root) {
+    const baseDir = userSettings.rootBaseDir ?? current;
+    const configuredRoot = resolveMaybeRelative(baseDir, userSettings.root);
+    if (isDirectory(configuredRoot)) {
+      return buildDefaultConfigForRoot(configuredRoot, current, options);
+    }
+  }
+
+  // Third pass: check conventional directories up the tree
   visited.clear();
   dir = current;
   while (!visited.has(dir)) {
     visited.add(dir);
     for (const rel of CONVENTIONAL_ROOTS) {
       const candidate = join(dir, rel);
-      if (isDirectory(candidate)) {
-        const activeDir = join(candidate, "active");
-        const completedDir = join(candidate, "completed");
-        // Verify it looks like a workstreams root (has active/ or completed/)
-        if (isDirectory(activeDir) || isDirectory(completedDir)) {
-          const projectTemplates = join(dir, ".pi", "workstreams", "templates");
-          return {
-            root: candidate,
-            activeDir,
-            completedDir,
-            indexFile: join(activeDir, "README.md"),
-            templatesDir: isDirectory(projectTemplates) ? projectTemplates : undefined,
-            widgetPlacement: userSettings.widgetPlacement ?? "belowEditor",
-            autoInjectContext: userSettings.autoInjectContext ?? true,
-          };
-        }
+      if (looksLikeWorkstreamsRoot(candidate)) {
+        const layout = resolveRootLayout(candidate);
+        const projectTemplates = join(dir, ".pi", "workstreams", "templates");
+        return {
+          root: candidate,
+          activeDir: layout.activeDir,
+          completedDir: layout.completedDir,
+          indexFile: layout.indexFile,
+          templatesDir: isDirectory(projectTemplates) ? projectTemplates : undefined,
+          widgetPlacement: userSettings.widgetPlacement ?? "belowEditor",
+          autoInjectContext: userSettings.autoInjectContext ?? true,
+        };
       }
     }
     const parent = dirname(dir);
@@ -323,9 +439,8 @@ export function buildDefaultConfigForRoot(
   projectDir?: string,
   options: { agentDir?: string } = {},
 ): WorkstreamsProjectConfig {
-  const root = resolve(rootDir);
-  const activeDir = join(root, "active");
-  const completedDir = join(root, "completed");
+  const root = resolve(expandTilde(rootDir));
+  const layout = resolveRootLayout(root);
   const projectTemplates = projectDir ? join(projectDir, ".pi", "workstreams", "templates") : undefined;
   const userSettings = loadWorkstreamUserSettings({
     cwd: projectDir ?? dirname(root),
@@ -333,9 +448,9 @@ export function buildDefaultConfigForRoot(
   });
   return {
     root,
-    activeDir,
-    completedDir,
-    indexFile: join(activeDir, "README.md"),
+    activeDir: layout.activeDir,
+    completedDir: layout.completedDir,
+    indexFile: layout.indexFile,
     templatesDir: projectTemplates && isDirectory(projectTemplates) ? projectTemplates : undefined,
     widgetPlacement: userSettings.widgetPlacement ?? "belowEditor",
     autoInjectContext: userSettings.autoInjectContext ?? true,

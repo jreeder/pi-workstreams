@@ -31,7 +31,8 @@ pi install ./Code/pi-extensions/pi-workstreams
 Auto-discovers workstreams roots walking upward from `cwd`:
 
 1. Explicit `.pi/workstreams.json`
-2. Conventional folders: `project_docs/workstreams/`, `docs/workstreams/`, `.workstreams/`
+2. Configured `"workstreams.root"` in `<cwd>/.pi/settings.json` or `~/.pi/agent/settings.json`
+3. Conventional folders: `workstreams/`, `project_docs/workstreams/`, `docs/workstreams/`, `.workstreams/` (supports both `active/` + `completed/` layout and flat workstream subfolders)
 
 ### User & Shortcut Settings (`settings.json`)
 
@@ -40,6 +41,7 @@ Configure global defaults and keyboard shortcuts in `~/.pi/agent/settings.json` 
 ```json
 {
   "workstreams": {
+    "root": "workstreams",
     "widgetPlacement": "belowEditor",
     "autoInjectContext": true,
     "shortcuts": {
@@ -82,6 +84,7 @@ Project-specific template overrides can be placed in `.pi/workstreams/templates/
 | `/ws` or `Ctrl+Shift+W` | Open interactive Workstreams dashboard overlay |
 | `Alt+Shift+W` (or click widget heading) | Toggle `belowEditor` progress bar expanded/collapsed |
 | `/ws use [slug]` / `/ws off` | Bind or detach the current session |
+| `/ws root [path]` / `R` in `/ws` | Set or switch the workstreams root folder (saves to `.pi/workstreams.json`) |
 | `/ws new <slug> [--from <ISSUE>]` | Scaffold a canonical workstream (optionally seeded from an issue) |
 | `/ws log <note>` | Append a dated progress entry to `status.md` |
 | `/ws sync [slug]` | Reconcile `plan.md`, `context.md`, `handoff.md`, `Phase Overview`, and `active/README.md` |

@@ -13,7 +13,7 @@ import {
   type Component,
   type TUI,
 } from "@earendil-works/pi-tui";
-import { buildDefaultConfigForRoot, slugify } from "../config.ts";
+import { saveProjectWorkstreamsRoot, slugify } from "../config.ts";
 import type { RemoteIssue, TrackerDrift, Workstream, WorkstreamTask } from "../schema/model.ts";
 import { countWarningOrErrorDrift } from "../schema/validator.ts";
 import {
@@ -44,6 +44,7 @@ type OverlayAction =
   | { type: "bind"; slug: string }
   | { type: "detach" }
   | { type: "new" }
+  | { type: "set_root" }
   | { type: "log"; slug: string }
   | { type: "sync"; slug: string }
   | { type: "migrate"; slug: string }
@@ -710,6 +711,10 @@ export class WorkstreamDashboardComponent implements Component {
       this.done({ type: "detach" });
       return true;
     }
+    if (data === "R") {
+      this.done({ type: "set_root" });
+      return true;
+    }
     if (data === "n") {
       this.done({ type: "new" });
       return true;
@@ -859,6 +864,7 @@ export class WorkstreamDashboardComponent implements Component {
             theme.fg("accent", "1-5") + theme.fg("dim", ":tab"),
             theme.fg("accent", "Tab") + theme.fg("dim", ":scope"),
             theme.fg("accent", "n") + theme.fg("dim", ":new"),
+            theme.fg("accent", "R") + theme.fg("dim", ":root"),
             theme.fg("accent", "l") + theme.fg("dim", ":log"),
             theme.fg("accent", "s") + theme.fg("dim", ":sync"),
             theme.fg("accent", "m") + theme.fg("dim", ":v1"),
@@ -885,7 +891,7 @@ export class WorkstreamDashboardComponent implements Component {
       this.scope === "active"
         ? `${theme.fg("accent", theme.bold(`[Active (${activeCount})]`))} ${theme.fg("dim", `Completed (${completedCount})`)}`
         : `${theme.fg("dim", `Active (${activeCount})`)} ${theme.fg("accent", theme.bold(`[Completed (${completedCount})]`))}`;
-    const rootLabel = snap.config ? snap.config.root : "(no workstreams root — press 'n' to create)";
+    const rootLabel = snap.config ? snap.config.root : "(no workstreams root — press 'R' to set root)";
     const titleLeft = ` Workstreams `;
     const headerContent = ` ${theme.fg("accent", theme.bold("Workstreams"))}  ${theme.fg("dim", rootLabel)}`;
     const topFill = Math.max(0, innerWidth - visibleWidth(titleLeft));
@@ -1041,11 +1047,19 @@ export class WorkstreamDashboardComponent implements Component {
     if (!ws) {
       this.cachedTasks = [];
       this.cachedDrifts = [];
-      return [
-        theme.fg("muted", "No workstream selected."),
-        "",
-        theme.fg("dim", "Press 'n' to create a new canonical workstream."),
-      ];
+      const hasConfig = Boolean(this.store.getSnapshot().config);
+      return hasConfig
+        ? [
+            theme.fg("muted", "No workstream selected."),
+            "",
+            theme.fg("dim", "Press 'n' to create a new canonical workstream, or 'R' to change the root folder."),
+          ]
+        : [
+            theme.fg("muted", "No workstreams root configured for this directory."),
+            "",
+            theme.fg("dim", "Press 'R' to set or initialize a workstreams root folder (saves to .pi/workstreams.json)."),
+            theme.fg("dim", "Press 'n' to create a new workstream (will also prompt for root if unset)."),
+          ];
     }
 
     const lines: string[] = [];
@@ -1217,7 +1231,44 @@ export async function openWorkstreamDashboard(
       return;
     }
 
+    case "set_root": {
+      const defaultSuggestion = snap.config?.root ?? "workstreams";
+      const rootInput = await ctx.ui.input(
+        "Workstreams root folder (relative to cwd or absolute):",
+        defaultSuggestion,
+      );
+      if (!rootInput?.trim()) return;
+      const saved = saveProjectWorkstreamsRoot(ctx.cwd, rootInput.trim());
+      if (!existsSync(saved.config.root)) {
+        const createNow = await ctx.ui.confirm(
+          `Create '${saved.config.root}'?`,
+          "Folder does not exist yet. Initialize active/, completed/, and active/README.md?",
+        );
+        if (createNow) {
+          await initWorkstreamsRoot(saved.config);
+        }
+      }
+      store.setConfig(saved.config);
+      ctx.ui.notify(
+        `Workstreams root set to ${saved.config.root} (saved in ${saved.configPath})`,
+        "info",
+      );
+      return;
+    }
+
     case "new": {
+      let cfg = snap.config;
+      if (!cfg) {
+        const rootInput = await ctx.ui.input(
+          "Workstreams root folder (relative to cwd or absolute):",
+          "workstreams",
+        );
+        if (!rootInput?.trim()) return;
+        const saved = saveProjectWorkstreamsRoot(ctx.cwd, rootInput.trim());
+        await initWorkstreamsRoot(saved.config);
+        store.setConfig(saved.config);
+        cfg = saved.config;
+      }
       const slugInput = await ctx.ui.input("New workstream slug (kebab-case):", "my-workstream");
       if (!slugInput?.trim()) return;
       const slug = slugify(slugInput);
@@ -1226,12 +1277,6 @@ export async function openWorkstreamDashboard(
         return;
       }
       const goal = await ctx.ui.input("Goal / scope (optional):", "");
-      let cfg = snap.config;
-      if (!cfg) {
-        cfg = buildDefaultConfigForRoot(`${ctx.cwd}/project_docs/workstreams`, ctx.cwd);
-        await initWorkstreamsRoot(cfg);
-        store.setConfig(cfg);
-      }
       try {
         const created = await createWorkstream(cfg, {
           slug,

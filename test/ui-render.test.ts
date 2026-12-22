@@ -345,3 +345,39 @@ test("WorkstreamDashboardComponent Issues tab reconciles remote-Done tasks and i
     rmSync(workspace, { recursive: true, force: true });
   }
 });
+
+test("WorkstreamDashboardComponent separates R (set_root) from n (new) when no root is configured", () => {
+  const workspace = mkdtempSync(join(tmpdir(), "pi-ws-noroot-"));
+  try {
+    const store = new WorkstreamSessionStore(
+      new TrackerRegistry(new TrackerCache(join(workspace, "cache.json"))),
+      new WorkstreamPresenceRegistry({ presencePath: join(workspace, "presence.json") }),
+    );
+    store.discover(workspace);
+    assert.equal(store.getSnapshot().config, null);
+
+    const actions: Array<{ type: string }> = [];
+    const fakeTui = {
+      terminal: { rows: 24, columns: 110 },
+      requestRender: () => {},
+    } as unknown as TUI;
+    const comp = new WorkstreamDashboardComponent(fakeTui, plainTheme, store, (action) => {
+      actions.push(action);
+    });
+
+    const frame = comp.render(110);
+    assert.ok(frame.some((l) => l.includes("press 'R' to set root")), "Header should advertise R for setting root");
+    assert.ok(frame.some((l) => l.includes("R:root")), "Footer should include R:root hint");
+
+    comp.handleInput("R");
+    comp.handleInput("n");
+    assert.deepEqual(
+      actions.map((a) => a.type),
+      ["set_root", "new"],
+    );
+
+    store.dispose();
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});

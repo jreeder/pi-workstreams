@@ -7,7 +7,7 @@ import {
   readSync,
   statSync,
 } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { titleFromSlug } from "../config.ts";
 import { parseFrontmatter, type FrontmatterData } from "./frontmatter.ts";
 import type {
@@ -805,6 +805,7 @@ export function listWorkstreams(
   const includeCompleted = options.includeCompleted ?? true;
   const activeReadmeSlugs = parseActiveReadmeSlugs(config.indexFile);
   const results: Workstream[] = [];
+  const resolvedCompletedDir = resolve(config.completedDir);
 
   const scanDir = (dir: string, state: WorkstreamDirectoryState) => {
     if (!existsSync(dir)) return;
@@ -817,6 +818,7 @@ export function listWorkstreams(
     for (const name of entries) {
       if (name.startsWith(".")) continue;
       const full = join(dir, name);
+      if (state === "active" && resolve(full) === resolvedCompletedDir) continue;
       try {
         if (!statSync(full).isDirectory()) continue;
       } catch {
