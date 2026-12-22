@@ -1,0 +1,102 @@
+# pi-workstreams
+
+Local-first workstream creation, canonical `workstream/v1` Markdown templates, session progress HUD, and issue tracker bridge for [Pi](https://pi.dev).
+
+## Features
+
+- **Canonical `workstream/v1` templates with legacy compatibility:** Scaffolds consistent `context.md`, `plan.md`, `status.md`, `handoff.md`, and `records/README.md` files (with optional YAML frontmatter and an auto-maintained `## Phase Overview` table), while tolerantly parsing existing Markdown-only workstreams and tail-reading large `status.md` logs.
+- **Cross-file drift validation:** Flags stale `context.md` dates/statuses, unchecked items in completed phases, missing index entries in `active/README.md`, and legacy format notices.
+- **Prompt-cache-safe session binding:** Persists per-session, branch-aware bindings via `pi.appendEntry` (`getBranch()` replay across `/tree`). Context injection uses a single compact append-only tail custom message on bind/switch/post-compaction and never mutates the system prompt prefix.
+- **Four TUI surfaces:**
+  - Footer status badge (`ctx.ui.setStatus("workstream", ...)`) compatible with `pi-powerline-footer`
+  - Terminal/tmux window title (`pi · <repo> [<slug>]`)
+  - Collapsible `belowEditor` progress widget (`Alt+Shift+W` or click heading in fullscreen mode) with multi-session/side-agent presence badges
+  - Interactive `/ws` dashboard overlay (`Ctrl+Shift+W`) with scrollable `Plan`, `Status`, `Context`, `Handoff`, and `Issues` tabs (arrows, `PgUp`/`PgDn`, `Home`/`End`), inline checklist toggling, live cross-session presence, and one-key tracker reconciliation
+- **Cross-session presence:** Tracks active Pi sessions in `~/.pi/agent/workstream-presence.json` (with PID + staleness pruning) and augments with live `pi-side-agents` worktrees (`.pi/side-agents/registry.json`), visible in `/ws`, `/ws who`, and `workstream({ action: "list" | "inspect" })`.
+- **Issue tracker bridge (local-first):** Explicit pull/reconcile/publish/create workflows via built-in `gh` (GitHub), `glab` (GitLab), and Pi MCP bridge (`mcp-atlassian` Jira) adapters, interactive drift reconciliation in `[5 Issues]` (`Space`/`x`/`X` to check off remote-Done tasks, `i`/`I` to import unlinked Epic children), plus a `pi.events` hook (`workstreams:register-tracker`) for custom adapters.
+- **Bundled agent skill:** Ships `skills/workstreams/SKILL.md` so agents follow canonical file responsibilities automatically.
+
+## Installation
+
+```bash
+# Try for one session
+pi -e ./Code/pi-extensions/pi-workstreams
+
+# Or install permanently into ~/.pi/agent/settings.json
+pi install ./Code/pi-extensions/pi-workstreams
+```
+
+## Configuration
+
+Auto-discovers workstreams roots walking upward from `cwd`:
+
+1. Explicit `.pi/workstreams.json`
+2. Conventional folders: `project_docs/workstreams/`, `docs/workstreams/`, `.workstreams/`
+
+### User & Shortcut Settings (`settings.json`)
+
+Configure global defaults and keyboard shortcuts in `~/.pi/agent/settings.json` (or per-repo overrides in `<repo>/.pi/settings.json` or `.pi/workstreams.json`):
+
+```json
+{
+  "workstreams": {
+    "widgetPlacement": "belowEditor",
+    "autoInjectContext": true,
+    "shortcuts": {
+      "dashboard": "ctrl+shift+w",
+      "toggleWidget": "alt+shift+w"
+    }
+  }
+}
+```
+
+Precedence (lowest → highest): built-in defaults → `~/.pi/agent/settings.json` → `<cwd>/.pi/settings.json` → nearest `.pi/workstreams.json`. Set any shortcut to `"off"` (or `false`) to disable it, then run `/reload`.
+
+### Project Config (`.pi/workstreams.json`)
+
+Optional per-repository `.pi/workstreams.json`:
+
+```json
+{
+  "root": "project_docs/workstreams",
+  "indexFile": "active/README.md",
+  "widgetPlacement": "belowEditor",
+  "autoInjectContext": true,
+  "shortcuts": {
+    "dashboard": "ctrl+shift+w",
+    "toggleWidget": "alt+shift+w"
+  },
+  "tracker": {
+    "provider": "jira",
+    "project": "PROJ"
+  }
+}
+```
+
+Project-specific template overrides can be placed in `.pi/workstreams/templates/{context,plan,status,handoff,records-readme}.md`.
+
+## Commands & Shortcuts
+
+| Trigger | Action |
+| :--- | :--- |
+| `/ws` or `Ctrl+Shift+W` | Open interactive Workstreams dashboard overlay |
+| `Alt+Shift+W` (or click widget heading) | Toggle `belowEditor` progress bar expanded/collapsed |
+| `/ws use [slug]` / `/ws off` | Bind or detach the current session |
+| `/ws new <slug> [--from <ISSUE>]` | Scaffold a canonical workstream (optionally seeded from an issue) |
+| `/ws log <note>` | Append a dated progress entry to `status.md` |
+| `/ws sync [slug]` | Reconcile `plan.md`, `context.md`, `handoff.md`, `Phase Overview`, and `active/README.md` |
+| `/ws lint [slug]` | Run format and cross-file drift checks |
+| `/ws migrate [slug]` | Upgrade a legacy workstream to `workstream/v1` while preserving prose |
+| `/ws handoff` | Ask the agent to refresh `handoff.md`, `status.md`, and sync docs |
+| `/ws archive [slug]` | Move `active/<slug>` to `completed/<slug>` and update `active/README.md` |
+| `/ws link <ISSUE>` | Attach a remote issue ID to the active workstream |
+| `/ws pull` / `/ws reconcile` / `/ws publish` / `/ws issue` | Pull remote status & drift, reconcile remote-Done tasks & Epic children into `plan.md`, post a reviewed status comment, or spawn a linked follow-up issue |
+| `/ws who` | Show active Pi sessions and `pi-side-agents` currently bound to workstreams |
+| `pi --workstream <slug>` | Bind a workstream on startup |
+
+## Development
+
+```bash
+npm run check
+npm test
+```

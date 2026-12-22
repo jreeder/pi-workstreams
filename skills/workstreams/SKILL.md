@@ -1,0 +1,31 @@
+---
+name: workstreams
+description: Manage local project workstreams using canonical Markdown docs (context.md, plan.md, status.md, handoff.md, records/). Use when creating, resuming, updating, validating, syncing, archiving, or linking workstreams to issue trackers.
+---
+
+# Workstreams Workflow
+
+Use the `workstream` tool to keep workstream documentation canonical, structured, and free of cross-file drift.
+
+## File Responsibilities (`workstream/v1`)
+
+- **`context.md`** — Current truth: Goal & Scope (In/Out of Scope), Verified Baseline, Decisions, Constraints, References, plus optional `tracker` and `links` frontmatter.
+- **`plan.md`** — Execution plan: auto-maintained `## Phase Overview` table followed by `## Phase N — <Title>` sections containing `**Goal:**`, `- [ ]`/`- [x]` tasks (optionally tagged with stable IDs like `` `P1.1` `` and inline issue refs like `[PROJ-123]`), and `**Exit gate:**`.
+- **`status.md`** — Append-only chronological log of `## YYYY-MM-DD — <Headline>` entries (`Completed`, `Verified`, `Blockers / Decisions`, `Next step`). Never rewrite historical entries.
+- **`handoff.md`** — Session-to-session transfer notes (`Current State`, `Branches & Worktrees`, `Remaining Items & Pitfalls`, `Exact Next Action`).
+- **`records/`** — Dated design proofs, research briefs, and acceptance receipts belonging strictly to this workstream (indexed in `records/README.md`).
+
+## Working Protocol
+
+1. **Orient first without loading huge logs:** Call `workstream({ action: "inspect" })` to read current phases, open tasks, latest `status.md` entry, `handoff.md` next action, and drift warnings. Read `context.md` or full `plan.md` only when deeper prose is needed.
+2. **Keep tactical vs strategic tracking distinct:** Use `todo` for turn-by-turn steps inside this session; use `workstream({ action: "check" })` when a durable `plan.md` task or gate completes.
+3. **Prefer structured `workstream` actions over ad-hoc Markdown formats:**
+   - `create` — scaffold new canonical workstreams (and update `active/README.md`).
+   - `add_phase` / `add_task` / `check` — update `plan.md` and auto-regenerate `## Phase Overview`.
+   - `log` — append a dated section to `status.md`.
+   - `handoff` — update `handoff.md` cleanly.
+   - `sync` — reconcile `lifecycle`, `current_phase`, `updated`, `Phase Overview`, and `active/README.md` across files after milestones.
+   - `validate` — check for format or cross-file drift.
+   - `archive` — move `active/<slug>` to `completed/<slug>` once formally complete.
+4. **Stay scoped to the bound workstream:** In multi-worktree repos, modify only files inside the bound workstream directory (plus its single entry in `active/README.md`).
+5. **Issue tracker hygiene:** Remote sync is explicit. Use `link` to attach issue IDs, `pull` to inspect remote vs local status drift, `reconcile` to check off local `plan.md` tasks whose remote issues are Done and import unlinked Epic children, `publish` to post a reviewed milestone comment from `status.md`, and `create_issue` to spawn out-of-scope follow-ups.

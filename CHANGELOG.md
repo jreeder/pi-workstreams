@@ -1,0 +1,27 @@
+# Changelog
+
+## [Unreleased]
+
+### Fixed
+
+- Fixed `/ws` overlay `Plan` tab viewport scrolling so moving the task cursor past the bottom or top edge scrolls the viewport smoothly, keeps nearby phase headings visible, allows scrolling down to trailing drift warnings, and supports `PgUp`/`PgDn`/`Home`/`End` plus a live scroll position indicator in the divider.
+- Fixed two-pane overlay right-column width calculation so the right border is never clipped.
+- Changed default widget toggle shortcut from `alt+w` to `alt+shift+w` to avoid colliding with `pi-btw`, and made shortcuts (`workstreams.shortcuts.dashboard`, `workstreams.shortcuts.toggleWidget`), `widgetPlacement`, and `autoInjectContext` configurable via `~/.pi/agent/settings.json`, `<repo>/.pi/settings.json`, and `.pi/workstreams.json` (with `"off"` to disable).
+- Preserved active workstream bindings across `pi-context` `context_compact` branch jumps (`branch_summary.fromId` traversal + silent `carriedOver` entry).
+
+### Added
+
+- Cross-session presence registry (`~/.pi/agent/workstream-presence.json`) with PID + heartbeat staleness pruning and read-only `pi-side-agents` augmentation (`.pi/side-agents/registry.json`), surfaced in the `/ws` overlay list & detail pane, `belowEditor` widget, `/ws who`, and `workstream` `list`/`inspect`.
+- Interactive tracker drift reconciliation in the `/ws` `[5 Issues]` tab (`Space` applies selected drift, `x`/`X` checks off remote-Done tasks in `plan.md`, `i`/`I` imports unlinked Epic children into `plan.md` + `context.md`), alongside `/ws reconcile` and `workstream({ action: "reconcile" })`.
+
+## [0.1.0] - 2026-12-18
+
+### Added
+
+- Standalone Pi package (`pi-workstreams`) with extension and bundled `workstreams` skill.
+- Canonical `workstream/v1` Markdown + optional YAML frontmatter templates (`context.md`, `plan.md`, `status.md`, `handoff.md`, `records/README.md`, and managed `active/README.md` index block) with repo-local template override support.
+- Tolerant parser supporting both `workstream/v1` and legacy multi-format workstreams, tail-reading large `status.md` logs, and cross-file drift validation.
+- Branch-aware per-session workstream binding (`pi.appendEntry` + `getBranch()` replay), `--workstream` CLI flag, and prompt-cache-safe append-only tail context injection.
+- Four TUI surfaces: footer badge (`setStatus`), terminal title (`setTitle`), collapsible `belowEditor` progress widget (keyboard + fullscreen mouse click), and interactive `/ws` dashboard overlay (`Plan`, `Status`, `Context`, `Handoff`, `Issues`).
+- LLM `workstream` tool (`list`, `inspect`, `select`, `create`, `add_phase`, `add_task`, `check`, `log`, `handoff`, `sync`, `validate`, `migrate`, `archive`, `link`, `pull`, `publish`, `create_issue`) and `/ws` slash commands with argument autocomplete.
+- Issue tracker adapter layer with local cache, built-in `gh` (GitHub) and `glab` (GitLab) CLI adapters, generic Pi MCP bridge (supporting Jira via `mcp-atlassian`), and `pi.events` extensibility hook.

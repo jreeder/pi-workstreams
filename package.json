@@ -1,0 +1,77 @@
+{
+  "name": "pi-workstreams",
+  "version": "0.1.0",
+  "description": "Local-first workstream creation, canonical doc templates, session progress HUD, and issue tracker bridge for Pi",
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "workstreams",
+    "planning",
+    "progress-tracking",
+    "issue-tracker"
+  ],
+  "type": "module",
+  "author": "John Reeder <jreeder@gmail.com>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jreeder/pi-workstreams.git"
+  },
+  "bugs": {
+    "url": "https://github.com/jreeder/pi-workstreams/issues"
+  },
+  "homepage": "https://github.com/jreeder/pi-workstreams#readme",
+  "files": [
+    "src",
+    "templates",
+    "skills",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "pi": {
+    "extensions": [
+      "./src/index.ts"
+    ],
+    "skills": [
+      "./skills"
+    ]
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "node --import ./test/register-pi-host.mjs --test test/*.test.ts"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-agent-core": "*",
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
+  },
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-agent-core": {
+      "optional": true
+    },
+    "@earendil-works/pi-ai": {
+      "optional": true
+    },
+    "@earendil-works/pi-coding-agent": {
+      "optional": true
+    },
+    "@earendil-works/pi-tui": {
+      "optional": true
+    },
+    "typebox": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@earendil-works/pi-agent-core": "^1.10.0",
+    "@earendil-works/pi-ai": "^1.10.0",
+    "@earendil-works/pi-coding-agent": "^1.10.0",
+    "@earendil-works/pi-tui": "^1.10.0",
+    "@types/node": "^24",
+    "typebox": "^1.1.0",
+    "typescript": "^5"
+  }
+}

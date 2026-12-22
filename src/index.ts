@@ -1,0 +1,197 @@
+import { resolve } from "node:path";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { KeyId } from "@earendil-works/pi-tui";
+import { registerWorkstreamCommands } from "./commands.ts";
+import {
+  formatShortcutHint,
+  loadWorkstreamUserSettings,
+} from "./config.ts";
+import {
+  suggestWorkstreamForWorkspace,
+  WorkstreamSessionStore,
+} from "./state/session.ts";
+import { registerWorkstreamTool } from "./tools.ts";
+import type { IssueTrackerAdapter } from "./trackers/types.ts";
+import { openWorkstreamDashboard } from "./ui/overlay.ts";
+import { registerWorkstreamEntryRenderers } from "./ui/renderers.ts";
+import { applyWorkstreamStatusAndTitle } from "./ui/status.ts";
+import { WorkstreamWidgetController } from "./ui/widget.ts";
+
+export default function workstreamsExtension(pi: ExtensionAPI): void {
+  const userSettings = loadWorkstreamUserSettings();
+  const dashboardShortcutHint = formatShortcutHint(userSettings.shortcuts.dashboard);
+  const toggleWidgetShortcutHint = formatShortcutHint(userSettings.shortcuts.toggleWidget);
+
+  const store = new WorkstreamSessionStore();
+  const widget = new WorkstreamWidgetController(store, toggleWidgetShortcutHint);
+  let currentCtx: ExtensionContext | undefined;
+
+  const refreshUi = (ctx?: ExtensionContext) => {
+    const activeCtx = ctx ?? currentCtx;
+    if (!activeCtx || !activeCtx.hasUI) return;
+    const snap = store.getSnapshot();
+    widget.setUICtx(activeCtx.ui, snap.config?.widgetPlacement ?? "belowEditor");
+    applyWorkstreamStatusAndTitle(activeCtx, store, snap);
+    widget.update();
+  };
+
+  store.subscribe(() => {
+    refreshUi();
+  });
+
+  // Allow other extensions to register custom issue tracker adapters via pi.events
+  pi.events.on("workstreams:register-tracker", (payload: unknown) => {
+    if (payload && typeof payload === "object" && "id" in payload && "getIssue" in payload) {
+      store.trackers.register(payload as IssueTrackerAdapter);
+    }
+  });
+
+  // CLI flag: `pi --workstream <slug>`
+  pi.registerFlag("workstream", {
+    description: "Bind this Pi session to a workstream slug on startup",
+    type: "string",
+  });
+
+  // Register tool, commands, entry renderers
+  registerWorkstreamTool(pi, store);
+  registerWorkstreamCommands(pi, store);
+  registerWorkstreamEntryRenderers(pi);
+
+  // Keyboard shortcuts (configurable via settings.json "workstreams.shortcuts" or .pi/workstreams.json)
+  if (userSettings.shortcuts.dashboard) {
+    pi.registerShortcut(userSettings.shortcuts.dashboard as KeyId, {
+      description: "Open Workstreams dashboard",
+      handler: async (ctx) => {
+        currentCtx = ctx;
+        await openWorkstreamDashboard(pi, store, ctx);
+      },
+    });
+  }
+
+  if (userSettings.shortcuts.toggleWidget) {
+    pi.registerShortcut(userSettings.shortcuts.toggleWidget as KeyId, {
+      description: "Toggle Workstream progress widget expanded/collapsed",
+      handler: (ctx) => {
+        currentCtx = ctx;
+        if (!store.getSnapshot().activeWorkstream) {
+          const openHint = dashboardShortcutHint ? `Press ${dashboardShortcutHint} or run /ws.` : "Run /ws.";
+          ctx.ui.notify(`No workstream bound. ${openHint}`, "info");
+          return;
+        }
+        widget.toggleExpanded();
+      },
+    });
+  }
+
+  // Lifecycle: session start / reload / resume / fork
+  pi.on("session_start", async (event, ctx) => {
+    currentCtx = ctx;
+    store.discover(ctx.cwd);
+    store.reconstructFromBranch(ctx);
+
+    // Apply CLI --workstream flag on initial startup if not already bound
+    const flagSlug = pi.getFlag("workstream");
+    if (typeof flagSlug === "string" && flagSlug.trim().length > 0 && !store.getSnapshot().boundSlug) {
+      try {
+        store.bind(pi, flagSlug.trim());
+      } catch (err) {
+        if (ctx.hasUI) {
+          ctx.ui.notify(
+            `--workstream '${flagSlug}': ${err instanceof Error ? err.message : String(err)}`,
+            "warning",
+          );
+        }
+      }
+    }
+
+    refreshUi(ctx);
+
+    // Resolve current git branch for presence metadata & startup workstream suggestion
+    const snap = store.getSnapshot();
+    if (snap.config) {
+      let gitBranch: string | undefined;
+      try {
+        const res = await pi.exec("git", ["branch", "--show-current"], { cwd: ctx.cwd, timeout: 1500 });
+        if (res.code === 0) gitBranch = res.stdout.trim() || undefined;
+      } catch {
+        // Not a git repo or git unavailable
+      }
+      store.setSessionContext(ctx, gitBranch);
+
+      // Non-intrusive branch/worktree auto-suggestion on fresh startup when unbound
+      if (event.reason === "startup" && ctx.hasUI && !store.getSnapshot().boundSlug) {
+        const suggested = suggestWorkstreamForWorkspace(store.getSnapshot().workstreams, ctx.cwd, gitBranch);
+        if (suggested) {
+          const openHint = dashboardShortcutHint ? ` or ${dashboardShortcutHint}` : "";
+          ctx.ui.notify(
+            `Detected matching workstream '${suggested.slug}' — run '/ws use ${suggested.slug}'${openHint} to bind.`,
+            "info",
+          );
+        }
+      }
+    }
+  });
+
+  pi.on("session_tree", async (_event, ctx) => {
+    currentCtx = ctx;
+    store.reconstructFromBranch(ctx, { pi });
+    refreshUi(ctx);
+  });
+
+  pi.on("session_compact", async (event, ctx) => {
+    currentCtx = ctx;
+    store.markCompacted(event.compactionEntry.id);
+    refreshUi(ctx);
+  });
+
+  pi.on("session_shutdown", async () => {
+    widget.clear();
+    store.dispose();
+    currentCtx = undefined;
+  });
+
+  // Cache-safe context injection: append-only tail custom message on bind/switch/compaction only.
+  // Never modifies `event.systemPromptOptions` so prompt cache prefixes remain untouched.
+  // Fires for user turns and for post-compaction continuation messages (e.g. pi-context's
+  // `pi-context` follow-up) so the model regains workstream awareness immediately.
+  pi.on("before_agent_start", async (event, ctx) => {
+    currentCtx = ctx;
+    const isPiContextContinuation =
+      event.messageType === "custom" &&
+      event.message?.customType === "pi-context";
+    if (event.messageType !== "user" && !isPiContextContinuation) return undefined;
+    const notice = store.consumePendingTailNotice();
+    if (!notice) return undefined;
+    return { message: notice };
+  });
+
+  // Auto-refresh workstream state when built-in edit/write modifies files
+  pi.on("tool_result", async (event, ctx) => {
+    currentCtx = ctx;
+    if (event.toolName === "write" || event.toolName === "edit") {
+      const input = event.input as { path?: unknown } | undefined;
+      if (typeof input?.path === "string" && input.path.length > 0) {
+        const cleaned = input.path.startsWith("@") ? input.path.slice(1) : input.path;
+        store.recordFileTouch(resolve(ctx.cwd, cleaned));
+      }
+    }
+  });
+}
+
+// Re-export core types & helpers for programmatic consumers and tests
+export * from "./config.ts";
+export * from "./schema/frontmatter.ts";
+export * from "./schema/model.ts";
+export * from "./schema/parser.ts";
+export * from "./schema/validator.ts";
+export * from "./schema/writer.ts";
+export * from "./state/presence.ts";
+export * from "./state/session.ts";
+export * from "./trackers/cache.ts";
+export * from "./trackers/github.ts";
+export * from "./trackers/gitlab.ts";
+export * from "./trackers/mcp-bridge.ts";
+export * from "./trackers/registry.ts";
+export * from "./trackers/types.ts";
+export { renderProgressBar, renderWorkstreamWidgetLines, WorkstreamWidgetController } from "./ui/widget.ts";
+export { formatFooterBadge, formatTerminalTitle } from "./ui/status.ts";

@@ -1,0 +1,584 @@
+import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type { AutocompleteItem } from "@earendil-works/pi-tui";
+import { buildDefaultConfigForRoot, slugify } from "./config.ts";
+import { countWarningOrErrorDrift } from "./schema/validator.ts";
+import {
+  appendStatusLog,
+  archiveWorkstream,
+  createWorkstream,
+  importRemoteChildrenToWorkstream,
+  initWorkstreamsRoot,
+  linkIssueToWorkstream,
+  migrateWorkstreamToV1,
+  reconcileRemoteDoneTasks,
+  syncWorkstreamDocs,
+} from "./schema/writer.ts";
+import { formatPresenceLabel } from "./state/presence.ts";
+import type { WorkstreamSessionStore } from "./state/session.ts";
+import { draftStatusComment, type TrackerRuntime } from "./trackers/types.ts";
+import { openWorkstreamDashboard } from "./ui/overlay.ts";
+
+const SUBCOMMANDS: Array<{ value: string; description: string }> = [
+  { value: "use", description: "Bind session to a workstream slug" },
+  { value: "off", description: "Detach session from active workstream" },
+  { value: "new", description: "Create a new canonical workstream (supports --from <ISSUE>)" },
+  { value: "init", description: "Initialize project_docs/workstreams/ in this repo" },
+  { value: "log", description: "Append a dated progress entry to status.md" },
+  { value: "sync", description: "Reconcile plan/context/handoff/index headers & overview" },
+  { value: "lint", description: "Validate active workstream format & cross-file drift" },
+  { value: "migrate", description: "Upgrade a legacy workstream to canonical workstream/v1" },
+  { value: "handoff", description: "Ask the agent to refresh handoff.md & sync docs" },
+  { value: "archive", description: "Move active workstream to completed/" },
+  { value: "link", description: "Link a remote issue ID to the bound workstream" },
+  { value: "pull", description: "Pull linked tracker statuses and check drift" },
+  { value: "reconcile", description: "Apply cached tracker drift (check remote-Done tasks, import unlinked Epic children)" },
+  { value: "publish", description: "Draft, edit, and post a status comment to linked issue" },
+  { value: "issue", description: "Create a linked remote follow-up issue" },
+  { value: "who", description: "Show active Pi sessions and side-agents bound to workstreams" },
+];
+
+function buildCommandTrackerRuntime(pi: ExtensionAPI, ctx: ExtensionCommandContext): TrackerRuntime {
+  return {
+    cwd: ctx.cwd,
+    exec: async (command, args, opts) => {
+      const res = await pi.exec(command, args, {
+        cwd: opts?.cwd ?? ctx.cwd,
+        signal: opts?.signal,
+        timeout: opts?.timeout,
+      });
+      return {
+        stdout: res.stdout,
+        stderr: res.stderr,
+        code: res.code,
+        killed: res.killed,
+      };
+    },
+    availableToolNames: () => pi.getAllTools().map((t) => t.name),
+  };
+}
+
+function sendOrQueueAgentPrompt(pi: ExtensionAPI, ctx: ExtensionCommandContext, prompt: string): void {
+  if (ctx.isIdle()) {
+    pi.sendUserMessage(prompt);
+  } else {
+    pi.sendUserMessage(prompt, { deliverAs: "followUp" });
+  }
+}
+
+export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSessionStore): void {
+  pi.registerCommand("ws", {
+    description: "Workstream dashboard & commands (/ws [use|off|new|log|sync|lint|migrate|handoff|archive|link|pull|reconcile|publish|issue|who])",
+    getArgumentCompletions(argumentPrefix: string): AutocompleteItem[] | null {
+      const parts = argumentPrefix.split(/\s+/);
+      const snap = store.getSnapshot();
+      if (parts.length <= 1) {
+        const prefix = (parts[0] ?? "").toLowerCase();
+        return SUBCOMMANDS.filter((s) => s.value.startsWith(prefix)).map((s) => ({
+          value: s.value,
+          label: s.value,
+          description: s.description,
+        }));
+      }
+      const sub = (parts[0] ?? "").toLowerCase();
+      if (
+        sub === "use" ||
+        sub === "archive" ||
+        sub === "migrate" ||
+        sub === "lint" ||
+        sub === "sync" ||
+        sub === "reconcile"
+      ) {
+        const slugPrefix = (parts[1] ?? "").toLowerCase();
+        const candidates = snap.workstreams.filter((w) =>
+          sub === "archive" ? w.dirState === "active" : true,
+        );
+        return candidates
+          .filter((w) => w.slug.toLowerCase().startsWith(slugPrefix))
+          .map((w) => ({
+            value: `${sub} ${w.slug}`,
+            label: w.slug,
+            description: `${w.dirState}/${w.lifecycle} · ${w.progress.doneTasks}/${w.progress.totalTasks}`,
+          }));
+      }
+      return null;
+    },
+
+    async handler(rawArgs: string, ctx: ExtensionCommandContext): Promise<void> {
+      const trimmed = rawArgs.trim();
+      if (store.getSnapshot().config) {
+        store.refreshFromDisk(false);
+      } else {
+        store.discover(ctx.cwd);
+      }
+
+      if (!trimmed) {
+        await openWorkstreamDashboard(pi, store, ctx);
+        return;
+      }
+
+      const spaceIdx = trimmed.indexOf(" ");
+      const sub = (spaceIdx === -1 ? trimmed : trimmed.slice(0, spaceIdx)).toLowerCase();
+      const rest = spaceIdx === -1 ? "" : trimmed.slice(spaceIdx + 1).trim();
+
+      switch (sub) {
+        case "init": {
+          const rootDir = rest || `${ctx.cwd}/project_docs/workstreams`;
+          const cfg = buildDefaultConfigForRoot(rootDir, ctx.cwd);
+          await initWorkstreamsRoot(cfg);
+          store.setConfig(cfg);
+          ctx.ui.notify(`Initialized workstreams root at ${cfg.root}`, "info");
+          return;
+        }
+
+        case "off":
+        case "detach":
+        case "none": {
+          store.bind(pi, null);
+          ctx.ui.notify("Detached session from active workstream", "info");
+          return;
+        }
+
+        case "use":
+        case "bind":
+        case "switch": {
+          const snap = store.getSnapshot();
+          if (!snap.config) {
+            ctx.ui.notify("No workstreams directory found. Run `/ws init` or `/ws new <slug>`.", "warning");
+            return;
+          }
+          let chosenSlug = rest;
+          if (!chosenSlug) {
+            const active = snap.workstreams.filter((w) => w.dirState === "active");
+            if (active.length === 0) {
+              ctx.ui.notify("No active workstreams found. Run `/ws new <slug>`.", "info");
+              return;
+            }
+            const labels = active.map(
+              (w) => `${w.slug}  (${w.lifecycle} · ${w.progress.doneTasks}/${w.progress.totalTasks})`,
+            );
+            const pick = await ctx.ui.select("Bind session to workstream:", labels);
+            if (!pick) return;
+            chosenSlug = pick.split(/\s+/)[0] ?? "";
+          }
+          try {
+            const ws = store.bind(pi, chosenSlug);
+            if (ws) {
+              ctx.ui.notify(`Bound session to ${ws.slug}`, "info");
+            }
+          } catch (err) {
+            ctx.ui.notify(err instanceof Error ? err.message : String(err), "error");
+          }
+          return;
+        }
+
+        case "new":
+        case "create": {
+          const fromMatch = rest.match(/--from\s+(\S+)/);
+          const fromIssueId = fromMatch?.[1];
+          const remainingArg = rest.replace(/--from\s+\S+/, "").trim();
+
+          if (fromIssueId) {
+            // Delegate tracker-seeded creation through the agent tool when Jira/MCP may be needed,
+            // or run directly for CLI adapters (`gh` / `glab`).
+            const runtime = buildCommandTrackerRuntime(pi, ctx);
+            const adapter = store.trackers.resolveAdapter(fromIssueId, store.getSnapshot().config?.tracker);
+            if (adapter?.id === "jira") {
+              sendOrQueueAgentPrompt(
+                pi,
+                ctx,
+                `Use the \`workstream\` tool with action="create" and issueId="${fromIssueId}"${remainingArg ? ` and slug="${remainingArg}"` : ""} to seed a canonical workstream from this Jira issue.`,
+              );
+              ctx.ui.notify(`Queued workstream creation from ${fromIssueId} via agent tool`, "info");
+              return;
+            }
+            try {
+              let cfg = store.getSnapshot().config;
+              if (!cfg) {
+                cfg = buildDefaultConfigForRoot(`${ctx.cwd}/project_docs/workstreams`, ctx.cwd);
+                await initWorkstreamsRoot(cfg);
+                store.setConfig(cfg);
+              }
+              const remote = await store.trackers.fetchSingleIssue(fromIssueId, cfg.tracker, runtime, cfg.root);
+              const slug = slugify(remainingArg || `${remote.id}-${remote.title}`);
+              const created = await createWorkstream(cfg, {
+                slug,
+                title: remote.title,
+                goal: remote.description?.split("\n\n")[0],
+                tracker: { provider: remote.provider, parent: remote.id, url: remote.url },
+                links: [{ id: remote.id, role: "epic", url: remote.url, title: remote.title }],
+              });
+              store.bind(pi, created.slug);
+              ctx.ui.notify(`Created & bound ${created.slug} from ${remote.id}`, "info");
+            } catch (err) {
+              ctx.ui.notify(err instanceof Error ? err.message : String(err), "error");
+            }
+            return;
+          }
+
+          let slugInput = remainingArg;
+          if (!slugInput) {
+            const entered = await ctx.ui.input("New workstream slug (kebab-case):", "my-feature-stream");
+            if (!entered?.trim()) return;
+            slugInput = entered.trim();
+          }
+          const slug = slugify(slugInput);
+          if (!slug) {
+            ctx.ui.notify(`Invalid slug: ${slugInput}`, "error");
+            return;
+          }
+          const goal = await ctx.ui.input("Goal / scope (1 sentence, optional):", "");
+
+          let cfg = store.getSnapshot().config;
+          if (!cfg) {
+            cfg = buildDefaultConfigForRoot(`${ctx.cwd}/project_docs/workstreams`, ctx.cwd);
+            await initWorkstreamsRoot(cfg);
+            store.setConfig(cfg);
+          }
+          try {
+            const created = await createWorkstream(cfg, {
+              slug,
+              goal: goal?.trim() || undefined,
+            });
+            store.bind(pi, created.slug);
+            ctx.ui.notify(`Created & bound canonical workstream '${created.slug}'`, "info");
+          } catch (err) {
+            ctx.ui.notify(err instanceof Error ? err.message : String(err), "error");
+          }
+          return;
+        }
+
+        case "log": {
+          const ws = store.getSnapshot().activeWorkstream;
+          if (!ws) {
+            ctx.ui.notify("Bind a workstream first (`/ws use <slug>`).", "warning");
+            return;
+          }
+          let note = rest;
+          if (!note) {
+            const entered = await ctx.ui.input(`Log status entry to ${ws.slug}/status.md:`, "Headline — what changed");
+            if (!entered?.trim()) return;
+            note = entered.trim();
+          }
+          await appendStatusLog(ws, { title: note, completed: note });
+          store.clearUnsyncedCounter();
+          store.refreshFromDisk(true);
+          ctx.ui.notify(`Logged status entry to ${ws.slug}/status.md`, "info");
+          return;
+        }
+
+        case "sync": {
+          const snap = store.getSnapshot();
+          const ws = rest && snap.config
+            ? snap.workstreams.find((w) => w.slug === rest) ?? null
+            : snap.activeWorkstream;
+          if (!snap.config || !ws) {
+            ctx.ui.notify("No workstream selected to sync.", "warning");
+            return;
+          }
+          const result = await syncWorkstreamDocs(snap.config, ws);
+          store.clearUnsyncedCounter();
+          store.refreshFromDisk(true);
+          ctx.ui.notify(
+            `Synced ${ws.slug} (${result.updatedFiles.join(", ")}) — ${countWarningOrErrorDrift(result.workstream)} warning(s)`,
+            "info",
+          );
+          return;
+        }
+
+        case "lint":
+        case "validate": {
+          const snap = store.getSnapshot();
+          const ws = rest && snap.config
+            ? snap.workstreams.find((w) => w.slug === rest) ?? null
+            : snap.activeWorkstream;
+          if (!ws) {
+            ctx.ui.notify("No workstream selected to validate.", "warning");
+            return;
+          }
+          if (ws.drift.length === 0) {
+            ctx.ui.notify(`${ws.slug} (${ws.schemaVersion}): clean — 0 findings`, "info");
+            return;
+          }
+          const summary = ws.drift.map((d) => `[${d.severity}] ${d.file}: ${d.message}`).join("\n");
+          ctx.ui.notify(`${ws.slug}: ${ws.drift.length} finding(s)\n${summary}`, "warning");
+          return;
+        }
+
+        case "migrate": {
+          const snap = store.getSnapshot();
+          const ws = rest && snap.config
+            ? snap.workstreams.find((w) => w.slug === rest) ?? null
+            : snap.activeWorkstream;
+          if (!snap.config || !ws) {
+            ctx.ui.notify("No workstream selected to migrate.", "warning");
+            return;
+          }
+          const ok = await ctx.ui.confirm(
+            `Migrate '${ws.slug}' to workstream/v1?`,
+            "Adds YAML frontmatter and managed Phase Overview markers while preserving existing prose.",
+          );
+          if (!ok) return;
+          const res = await migrateWorkstreamToV1(snap.config, ws);
+          store.refreshFromDisk(true);
+          ctx.ui.notify(`Migrated ${ws.slug} (${res.migratedFiles.join(", ")})`, "info");
+          return;
+        }
+
+        case "handoff": {
+          const ws = store.getSnapshot().activeWorkstream;
+          if (!ws) {
+            ctx.ui.notify("Bind a workstream first (`/ws use <slug>`).", "warning");
+            return;
+          }
+          sendOrQueueAgentPrompt(
+            pi,
+            ctx,
+            `Refresh the workstream docs for \`${ws.slug}\`: update \`handoff.md\` via \`workstream({ action: "handoff", ... })\`, append a concise milestone entry to \`status.md\` via \`workstream({ action: "log", ... })\` if work occurred, and run \`workstream({ action: "sync" })\` so all headers and \`active/README.md\` match current git state.`,
+          );
+          ctx.ui.notify(`Requested agent doc refresh & handoff for ${ws.slug}`, "info");
+          return;
+        }
+
+        case "archive": {
+          const snap = store.getSnapshot();
+          const ws = rest && snap.config
+            ? snap.workstreams.find((w) => w.slug === rest) ?? null
+            : snap.activeWorkstream;
+          if (!snap.config || !ws) {
+            ctx.ui.notify("No workstream selected to archive.", "warning");
+            return;
+          }
+          const ok = await ctx.ui.confirm(
+            `Archive '${ws.slug}'?`,
+            `Moves active/${ws.slug} -> completed/${ws.slug} and removes it from active/README.md.`,
+          );
+          if (!ok) return;
+          try {
+            await archiveWorkstream(snap.config, ws);
+            if (snap.boundSlug === ws.slug) {
+              store.bind(pi, null);
+            } else {
+              store.refreshFromDisk(true);
+            }
+            ctx.ui.notify(`Archived '${ws.slug}' to completed/`, "info");
+          } catch (err) {
+            ctx.ui.notify(err instanceof Error ? err.message : String(err), "error");
+          }
+          return;
+        }
+
+        case "link": {
+          const snap = store.getSnapshot();
+          const ws = snap.activeWorkstream;
+          if (!snap.config || !ws) {
+            ctx.ui.notify("Bind a workstream first (`/ws use <slug>`).", "warning");
+            return;
+          }
+          let issueId = rest;
+          if (!issueId) {
+            const entered = await ctx.ui.input("Issue ID to link (e.g. PROJ-412 or owner/repo#42):", "");
+            if (!entered?.trim()) return;
+            issueId = entered.trim();
+          }
+          const adapter = store.trackers.resolveAdapter(issueId, ws.tracker);
+          await linkIssueToWorkstream(snap.config, ws, {
+            issue: { id: issueId, role: ws.tracker?.parent ? "tracks" : "epic" },
+            tracker: adapter ? { provider: adapter.id } : undefined,
+            setAsParent: !ws.tracker?.parent,
+          });
+          store.refreshFromDisk(true);
+          ctx.ui.notify(`Linked ${issueId} to ${ws.slug}`, "info");
+          return;
+        }
+
+        case "pull": {
+          const ws = store.getSnapshot().activeWorkstream;
+          if (!ws) {
+            ctx.ui.notify("Bind a workstream first (`/ws use <slug>`).", "warning");
+            return;
+          }
+          if (ws.tracker?.provider === "jira") {
+            sendOrQueueAgentPrompt(
+              pi,
+              ctx,
+              `Run \`workstream({ action: "pull", slug: "${ws.slug}" })\` to refresh linked Jira issues via the MCP bridge and summarize any status drift.`,
+            );
+            ctx.ui.notify(`Queued Jira pull for ${ws.slug} via agent MCP bridge`, "info");
+            return;
+          }
+          const runtime = buildCommandTrackerRuntime(pi, ctx);
+          const result = await store.trackers.pullWorkstreamIssues(ws, runtime);
+          store.refreshFromDisk(true);
+          ctx.ui.notify(
+            `Pulled ${result.fetched.length} issue(s) for ${ws.slug} · ${result.drift.length} drift · ${result.errors.length} error(s)`,
+            result.errors.length > 0 ? "warning" : "info",
+          );
+          return;
+        }
+
+        case "publish": {
+          const ws = store.getSnapshot().activeWorkstream;
+          if (!ws) {
+            ctx.ui.notify("Bind a workstream first (`/ws use <slug>`).", "warning");
+            return;
+          }
+          const targetId = rest || ws.tracker?.parent || ws.links[0]?.id;
+          if (!targetId) {
+            ctx.ui.notify("No linked issue found. Run `/ws link <ISSUE>` first.", "warning");
+            return;
+          }
+          const draft = draftStatusComment(ws);
+          const edited = await ctx.ui.editor(`Status comment for ${targetId}:`, draft);
+          if (!edited?.trim()) return;
+
+          const adapter = store.trackers.resolveAdapter(targetId, ws.tracker);
+          if (adapter?.id === "jira") {
+            sendOrQueueAgentPrompt(
+              pi,
+              ctx,
+              `Post this reviewed workstream status comment to \`${targetId}\` using \`workstream({ action: "publish", slug: "${ws.slug}", issueId: "${targetId}", confirmPublish: true, text: ... })\`:\n\n${edited.trim()}`,
+            );
+            ctx.ui.notify(`Queued reviewed Jira comment post to ${targetId}`, "info");
+            return;
+          }
+
+          try {
+            const runtime = buildCommandTrackerRuntime(pi, ctx);
+            const posted = await store.trackers.postComment(targetId, edited.trim(), ws.tracker, runtime);
+            ctx.ui.notify(`${posted.message}${posted.url ? ` (${posted.url})` : ""}`, "info");
+          } catch (err) {
+            ctx.ui.notify(err instanceof Error ? err.message : String(err), "error");
+          }
+          return;
+        }
+
+        case "issue": {
+          const snap = store.getSnapshot();
+          const ws = snap.activeWorkstream;
+          if (!snap.config || !ws) {
+            ctx.ui.notify("Bind a workstream first (`/ws use <slug>`).", "warning");
+            return;
+          }
+          let title = rest;
+          if (!title) {
+            const entered = await ctx.ui.input("Follow-up issue title:", "");
+            if (!entered?.trim()) return;
+            title = entered.trim();
+          }
+          if (ws.tracker?.provider === "jira") {
+            sendOrQueueAgentPrompt(
+              pi,
+              ctx,
+              `Use \`workstream({ action: "create_issue", slug: "${ws.slug}", title: ${JSON.stringify(title)} })\` to create and link a follow-up Jira issue.`,
+            );
+            ctx.ui.notify(`Queued Jira issue creation via agent MCP bridge`, "info");
+            return;
+          }
+          try {
+            const runtime = buildCommandTrackerRuntime(pi, ctx);
+            const created = await store.trackers.createRemoteIssue(
+              {
+                title,
+                description: `Follow-up tracked from workstream \`${ws.slug}\`.`,
+                parentId: ws.tracker?.parent,
+                project: ws.tracker?.project,
+              },
+              ws.tracker,
+              runtime,
+              snap.config.root,
+            );
+            await linkIssueToWorkstream(snap.config, ws, {
+              issue: { id: created.id, role: "related", url: created.url, title: created.title },
+              tracker: { provider: created.provider },
+            });
+            store.refreshFromDisk(true);
+            ctx.ui.notify(`Created & linked ${created.id}`, "info");
+          } catch (err) {
+            ctx.ui.notify(err instanceof Error ? err.message : String(err), "error");
+          }
+          return;
+        }
+
+        case "reconcile": {
+          const snap = store.getSnapshot();
+          const ws = rest && snap.config
+            ? snap.workstreams.find((w) => w.slug === rest) ?? null
+            : snap.activeWorkstream;
+          if (!snap.config || !ws) {
+            ctx.ui.notify("Bind a workstream first (`/ws use <slug>`).", "warning");
+            return;
+          }
+          const drifts = store.trackers.getCachedDrift(ws);
+          if (drifts.length === 0) {
+            ctx.ui.notify(`${ws.slug}: no cached tracker drift (run /ws pull first).`, "info");
+            return;
+          }
+          const doneDrifts = drifts.filter((d) => d.kind === "remote_done_local_open");
+          const childDrifts = drifts.filter((d) => d.kind === "missing_local_child");
+          if (doneDrifts.length === 0 && childDrifts.length === 0) {
+            ctx.ui.notify(
+              `${ws.slug}: ${drifts.length} local-done/remote-open drift(s) — run /ws publish to update remote tracker.`,
+              "info",
+            );
+            return;
+          }
+          const parts: string[] = [];
+          let currentWs = ws;
+          if (doneDrifts.length > 0) {
+            const res = await reconcileRemoteDoneTasks(snap.config, currentWs, doneDrifts);
+            currentWs = res.workstream;
+            parts.push(`checked ${res.checkedTasks.length} remote-Done task(s)`);
+          }
+          if (childDrifts.length > 0) {
+            const res = await importRemoteChildrenToWorkstream(
+              snap.config,
+              currentWs,
+              childDrifts.map((d) => d.remoteIssue),
+            );
+            parts.push(`imported ${res.imported.length} Epic child issue(s)`);
+          }
+          store.clearUnsyncedCounter();
+          store.refreshFromDisk(true);
+          ctx.ui.notify(`Reconciled ${ws.slug}: ${parts.join(", ")}`, "info");
+          return;
+        }
+
+        case "who":
+        case "sessions": {
+          const snap = store.getSnapshot();
+          if (!snap.config) {
+            ctx.ui.notify("No workstreams directory discovered in this workspace.", "warning");
+            return;
+          }
+          const grouped = store.getPresenceBySlug();
+          if (grouped.size === 0) {
+            ctx.ui.notify("No active Pi sessions or side-agents currently bound to workstreams.", "info");
+            return;
+          }
+          const selfId = store.getCurrentSessionId();
+          const lines: string[] = [];
+          for (const [slug, entries] of grouped.entries()) {
+            const labels = entries.map((e) => formatPresenceLabel(e, selfId)).join(", ");
+            lines.push(`${slug}: ${labels}`);
+          }
+          ctx.ui.notify(`Active workstream sessions:\n${lines.join("\n")}`, "info");
+          return;
+        }
+
+        default: {
+          // Convenience: `/ws <existing-slug>` binds directly
+          const direct = store.getSnapshot().workstreams.find((w) => w.slug === trimmed);
+          if (direct) {
+            store.bind(pi, direct.slug);
+            ctx.ui.notify(`Bound session to ${direct.slug}`, "info");
+            return;
+          }
+          ctx.ui.notify(
+            `Unknown /ws subcommand '${sub}'. Run /ws to open the dashboard, or /ws use|off|new|log|sync|lint|migrate|handoff|archive|link|pull|publish|issue.`,
+            "warning",
+          );
+        }
+      }
+    },
+  });
+}
