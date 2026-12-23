@@ -5,7 +5,6 @@ import { buildDefaultConfigForRoot, saveProjectWorkstreamsRoot, slugify } from "
 import { countWarningOrErrorDrift } from "./core/schema/validator.ts";
 import {
   appendStatusLog,
-  archiveWorkstream,
   createWorkstream,
   importRemoteChildrenToWorkstream,
   initWorkstreamsRoot,
@@ -17,6 +16,7 @@ import {
 import { formatPresenceLabel } from "./core/presence.ts";
 import type { WorkstreamSessionStore } from "./state/session.ts";
 import { draftStatusComment, type TrackerRuntime } from "./core/trackers/types.ts";
+import { archiveAndCleanUp, describeArchive } from "./ui/archive.ts";
 import { userDialogs } from "./ui/dialogs.ts";
 import { openWorkstreamDashboard } from "./ui/overlay.ts";
 import { startFromPi } from "./ui/start.ts";
@@ -399,17 +399,12 @@ export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSe
           }
           const ok = await dialogs.confirm(
             `Archive '${ws.slug}'?`,
-            `Moves active/${ws.slug} -> completed/${ws.slug} and removes it from active/README.md.`,
+            describeArchive(snap.config, ws),
           );
           if (!ok) return;
           try {
-            await archiveWorkstream(snap.config, ws);
-            if (snap.boundSlug === ws.slug) {
-              store.bind(pi, null);
-            } else {
-              store.refreshFromDisk(true);
-            }
-            ctx.ui.notify(`Archived '${ws.slug}' to completed/`, "info");
+            const { outcome } = await archiveAndCleanUp(pi, store, snap.config, ws);
+            ctx.ui.notify(outcome, "info");
           } catch (err) {
             ctx.ui.notify(err instanceof Error ? err.message : String(err), "error");
           }
