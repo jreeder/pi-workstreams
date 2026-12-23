@@ -44,6 +44,7 @@ interface RawWorkstreamsSettingsBlock {
   widgetPlacement?: unknown;
   autoInjectContext?: unknown;
   launchCommand?: unknown;
+  startPrompt?: unknown;
 }
 
 export interface RawProjectConfigFile {
@@ -241,6 +242,18 @@ export function loadLaunchCommand(agentDir: string = getAgentConfigDir()): strin
     return command;
   }
   throw new Error('"workstreams.launchCommand" in settings.json must be a non-empty array of strings.');
+}
+
+/**
+ * The first prompt for sessions that work on a task, such as
+ * `"/orchestrator {{task}}"` for a Pi prompt template. Read only from the
+ * user's own settings, for the same reason as `loadLaunchCommand`.
+ */
+export function loadStartPrompt(agentDir: string = getAgentConfigDir()): string | undefined {
+  const prompt = extractSettingsBlock(join(agentDir, "settings.json"))?.startPrompt;
+  if (prompt === undefined) return undefined;
+  if (typeof prompt === "string" && prompt.includes("{{task}}")) return prompt;
+  throw new Error('"workstreams.startPrompt" in settings.json must be a string that contains {{task}}.');
 }
 
 function expandTilde(p: string): string {

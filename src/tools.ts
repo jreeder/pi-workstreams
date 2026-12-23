@@ -36,6 +36,8 @@ import {
   type TrackerRuntime,
 } from "./core/trackers/types.ts";
 import { userDialogs } from "./ui/dialogs.ts";
+import { wasStartedByAgent } from "./launch/environment.ts";
+import { handOffWorkstream } from "./ui/start.ts";
 import { renderWorkstreamToolCall, renderWorkstreamToolResult } from "./ui/renderers.ts";
 
 const WORKSTREAM_ACTIONS = [
@@ -52,6 +54,7 @@ const WORKSTREAM_ACTIONS = [
   "validate",
   "migrate",
   "archive",
+  "start",
   "link",
   "pull",
   "reconcile",
@@ -65,12 +68,18 @@ const LINK_ROLES = ["epic", "tracks", "blocks", "related", "child"] as const;
 export const WorkstreamToolParams = Type.Object({
   action: StringEnum(WORKSTREAM_ACTIONS, {
     description:
-      "Action to perform: list, inspect, select, create, add_phase, add_task, check, log, handoff, sync, validate, migrate, archive, link, pull, reconcile, publish, create_issue.",
+      "Action to perform: list, inspect, select, create, add_phase, add_task, check, log, handoff, sync, validate, migrate, archive, start, link, pull, reconcile, publish, create_issue.",
   }),
   slug: Type.Optional(
     Type.String({
       description:
         "Workstream kebab-case slug. Defaults to the currently bound workstream for single-workstream actions; pass empty string with action='select' to detach.",
+    }),
+  ),
+  bind: Type.Optional(
+    Type.Boolean({
+      description:
+        "For action='create': whether this session takes on the new workstream (default true). Pass false when another session will work on it.",
     }),
   ),
   includeCompleted: Type.Optional(
@@ -92,7 +101,7 @@ export const WorkstreamToolParams = Type.Object({
   taskId: Type.Optional(Type.String({ description: "Task ID such as 'P1.2' (for add_task, check, link)." })),
   lineNumber: Type.Optional(Type.Integer({ description: "1-based line number in plan.md body (for check, link)." })),
   query: Type.Optional(Type.String({ description: "Task text substring to match (for check, link)." })),
-  text: Type.Optional(Type.String({ description: "Task text or comment body (for add_task, publish)." })),
+  text: Type.Optional(Type.String({ description: "Task text, comment body, or the task for the new session (for add_task, publish, start)." })),
   checked: Type.Optional(
     Type.Boolean({ description: "Target checkbox state for action='check' (omit to toggle)." }),
   ),
@@ -325,12 +334,13 @@ export function registerWorkstreamTool(pi: ExtensionAPI, store: WorkstreamSessio
     name: "workstream",
     label: "Workstream",
     description:
-      "Inspect, create, bind, track progress, log status, sync docs, validate, archive, and link issue-tracker tickets for local project workstreams.",
+      "Inspect, create, bind, track progress, log status, sync docs, validate, archive, start in a new Pi session, and link issue-tracker tickets for local project workstreams.",
     promptSnippet:
-      "Manage local project workstreams (list, inspect, select, create, check tasks, log status, handoff, sync, validate, archive, tracker link/pull/publish)",
+      "Manage local project workstreams (list, inspect, select, create, check tasks, log status, handoff, sync, validate, archive, start in a new session, tracker link/pull/publish)",
     promptGuidelines: [
       "Use the `workstream` tool (`inspect`) before reading huge status.md logs directly.",
       "Use `workstream` (`create`, `add_phase`, `add_task`, `check`, `log`, `handoff`, `sync`) to maintain canonical workstream/v1 Markdown formatting and avoid cross-file drift.",
+      "Use `workstream` `start` only when the user asks for a new session. To hand over a new workstream: `create` with bind=false, write its context and plan (pass its `slug`), then `start` with the task in `text`.",
       "Keep `todo` for immediate turn-level steps and `workstream` for durable multi-session workstream phases and gates.",
     ],
     parameters: WorkstreamToolParams,
@@ -502,18 +512,20 @@ export function registerWorkstreamTool(pi: ExtensionAPI, store: WorkstreamSessio
               : undefined,
             nextAction: params.nextStep,
           });
-          store.bind(pi, created.slug);
+          const bind = params.bind ?? true;
+          if (bind) store.bind(pi, created.slug);
+          else store.refreshFromDisk(true);
           return {
             content: [
               {
                 type: "text",
-                text: `Created canonical workstream \`${created.slug}\` at ${created.files.dir} and bound this session to it.`,
+                text: `Created canonical workstream \`${created.slug}\` at ${created.files.dir}${bind ? " and bound this session to it" : ""}.`,
               },
             ],
             details: {
               action: "create",
               slug: created.slug,
-              summary: `Created & bound ${created.slug}`,
+              summary: `${bind ? "Created & bound" : "Created"} ${created.slug}`,
               items: [
                 created.files.contextPath,
                 created.files.planPath,
@@ -749,6 +761,23 @@ export function registerWorkstreamTool(pi: ExtensionAPI, store: WorkstreamSessio
               slug: archived.slug,
               summary: `Archived ${archived.slug}`,
             } satisfies WorkstreamToolDetails,
+          };
+        }
+
+        case "start": {
+          if (wasStartedByAgent()) {
+            throw new Error("This session was started by an agent, so it can't start others. Ask the user to run /ws start.");
+          }
+          const { ws } = resolveTargetWorkstream(store, params.slug);
+          const outcome = await handOffWorkstream(pi, store, {
+            slug: ws.slug,
+            task: params.text?.trim() || undefined,
+            cwd: ctx.cwd,
+            startedByAgent: true,
+          });
+          return {
+            content: [{ type: "text", text: outcome }],
+            details: { action: "start", slug: ws.slug, summary: outcome } satisfies WorkstreamToolDetails,
           };
         }
 

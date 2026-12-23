@@ -1354,9 +1354,9 @@ export async function openWorkstreamDashboard(
     }
 
     case "start": {
-      const prompt = await dialogs.input(`First prompt for '${action.slug}' (optional):`, "");
-      if (prompt === undefined) return;
-      await startFromPi(ctx, action.slug, prompt.trim() || undefined);
+      const task = await dialogs.input(`Task for '${action.slug}' (optional):`, "");
+      if (task === undefined) return;
+      await startFromPi(pi, store, ctx, action.slug, task.trim() || undefined);
       return;
     }
 

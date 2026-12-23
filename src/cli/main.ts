@@ -7,7 +7,7 @@ import { startInBackground, startWorkstream } from "../launch/start.ts";
 import { attachWindow } from "../mux/tmux.ts";
 
 const USAGE = `Usage: ws
-       ws start <slug> [prompt] [-d]
+       ws start <slug> [task] [-d]
 
 ws shows the workstreams and Pi sessions of every project on this machine.
 
@@ -32,14 +32,14 @@ async function main(): Promise<void> {
   const project = discoverWorkstreamsConfig(process.cwd());
   if (project) recordProject(project);
 
-  const [command, slug, ...prompt] = positionals;
+  const [command, slug, ...task] = positionals;
   const interactive = process.stdin.isTTY === true && process.stdout.isTTY === true;
   if (command === undefined && interactive) {
     await runDashboard();
     process.exit(); // Don't wait for a session that is still starting
   }
   if (command !== "start" || !slug) throw new Error(USAGE);
-  const options = { slug, prompt: prompt.join(" ").trim() || undefined, cwd: process.cwd() };
+  const options = { slug, task: task.join(" ").trim() || undefined, cwd: process.cwd() };
   if (values.detach || !interactive) {
     console.log(await startInBackground(options));
   } else {

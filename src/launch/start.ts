@@ -1,6 +1,6 @@
 import { basename, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { discoverWorkstreamsConfig, loadLaunchCommand } from "../core/config.ts";
+import { discoverWorkstreamsConfig, loadLaunchCommand, loadStartPrompt } from "../core/config.ts";
 import { findWorkstreamBySlug } from "../core/schema/parser.ts";
 import { StatusCardStore, type ListedStatusCard } from "../core/status/cards.ts";
 import { closeWindow, listWorkstreamWindows, openWindow, readFailure, type TmuxWindow } from "../mux/tmux.ts";
@@ -23,11 +23,32 @@ function findLead(root: string, slug: string): ListedStatusCard | undefined {
 
 export interface StartOptions {
   slug: string;
-  prompt?: string;
+  /** What the session should do first. A text that starts with "/" is sent as it is. */
+  task?: string;
+  /** An agent asked for this session, so it always gets a task, and can't start sessions itself. */
+  startedByAgent?: boolean;
+  /** Makes this Pi session let go of the workstream. Without it, a workstream that this session works on is refused. */
+  release?: () => void;
   /** The folder Pi starts in. */
   cwd: string;
   /** Load direnv for `cwd`, for callers that may run in another project's environment. */
   loadFolderEnvironment?: boolean;
+}
+
+/**
+ * The first prompt, or undefined to leave the session waiting for the user.
+ * With a configured start prompt, a session without a task picks up the workstream.
+ */
+function buildFirstPrompt(slug: string, options: StartOptions): string | undefined {
+  if (options.task?.startsWith("/")) return options.task;
+  const template = loadStartPrompt();
+  if (!options.task && !template && !options.startedByAgent) return undefined;
+  const task = options.task ?? `Pick up workstream ${slug} and start work on its next open task.`;
+  if (!template) return task;
+  // Pi splits a template's arguments like a shell, so quotes in a quoted task need escaping.
+  return template.replace(/"\{\{task\}\}"|\{\{task\}\}/g, (match) =>
+    match.startsWith('"') ? `"${task.replaceAll('"', '\\"')}"` : task,
+  );
 }
 
 /**
@@ -45,23 +66,28 @@ export function startWorkstream(options: StartOptions): StartResult {
 
   const previous = listWorkstreamWindows().find((w) => w.slug === ws.slug && w.root === root);
   if (previous && !previous.dead) {
-    if (options.prompt) {
-      throw new Error(`'${ws.slug}' is already running in tmux session ${previous.session}, so the prompt was not sent.`);
+    if (options.task) {
+      throw new Error(`'${ws.slug}' is already running in tmux session ${previous.session}, so the task was not sent.`);
     }
     return { window: previous, alreadyRunning: true };
   }
   const lead = findLead(root, ws.slug);
-  if (lead) {
+  if (lead?.pid === process.pid && options.release) {
+    options.release();
+  } else if (lead) {
     const where = lead.pid === process.pid ? "this Pi session" : `another Pi session (pid ${lead.pid}, ${lead.cwd})`;
     throw new Error(`'${ws.slug}' is already open in ${where}. Run /ws off there first.`);
   }
 
+  const prompt = buildFirstPrompt(ws.slug, options);
   const pi = [
     ...loadLaunchCommand(),
     ...["--workstream", ws.slug, "--name", ws.slug],
-    ...(options.prompt ? ["--", options.prompt] : []),
+    ...(prompt ? ["--", prompt] : []),
   ];
-  const script = createLaunchScript(options.loadFolderEnvironment ? withFolderEnvironment(pi, cwd) : pi);
+  const script = createLaunchScript(options.loadFolderEnvironment ? withFolderEnvironment(pi, cwd) : pi, {
+    startedByAgent: options.startedByAgent,
+  });
   if (previous) closeWindow(previous);
   try {
     const window = openWindow({ cwd, sessionName: basename(cwd), root, slug: ws.slug, argv: script.argv });
