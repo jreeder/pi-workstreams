@@ -30,33 +30,25 @@ const OVERVIEW_END = "<!-- workstream:phase-overview:end -->";
 const ACTIVE_INDEX_BEGIN = "<!-- workstreams:begin -->";
 const ACTIVE_INDEX_END = "<!-- workstreams:end -->";
 
-const fallbackQueues = new Map<string, Promise<unknown>>();
-let cachedPiQueue: FileMutationRunner | null | undefined;
+const localQueues = new Map<string, Promise<unknown>>();
+let hostMutationRunner: FileMutationRunner | null = null;
 
-async function resolvePiMutationQueue(): Promise<FileMutationRunner | null> {
-  if (cachedPiQueue !== undefined) return cachedPiQueue;
-  try {
-    const mod = await import("@earendil-works/pi-coding-agent");
-    if (typeof mod.withFileMutationQueue === "function") {
-      cachedPiQueue = mod.withFileMutationQueue;
-      return cachedPiQueue;
-    }
-  } catch {
-    // Running outside Pi runtime (e.g., standalone unit tests); fall back to local per-path queue
-  }
-  cachedPiQueue = null;
-  return null;
+/**
+ * Route writes through the host's own per-file queue. The Pi extension passes
+ * `withFileMutationQueue`, so our writes serialize with Pi's edit/write tools.
+ */
+export function setHostMutationRunner(runner: FileMutationRunner | null): void {
+  hostMutationRunner = runner;
 }
 
 export const defaultMutationRunner: FileMutationRunner = async (filePath, fn) => {
   const abs = resolve(filePath);
-  const piQueue = await resolvePiMutationQueue();
-  if (piQueue) {
-    return piQueue(abs, fn);
+  if (hostMutationRunner) {
+    return hostMutationRunner(abs, fn);
   }
-  const prev = fallbackQueues.get(abs) ?? Promise.resolve();
+  const prev = localQueues.get(abs) ?? Promise.resolve();
   const next = prev.then(fn, fn);
-  fallbackQueues.set(
+  localQueues.set(
     abs,
     next.then(
       () => undefined,

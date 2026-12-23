@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import type { AutocompleteItem } from "@earendil-works/pi-tui";
-import { buildDefaultConfigForRoot, saveProjectWorkstreamsRoot, slugify } from "./config.ts";
-import { countWarningOrErrorDrift } from "./schema/validator.ts";
+import { buildDefaultConfigForRoot, saveProjectWorkstreamsRoot, slugify } from "./core/config.ts";
+import { countWarningOrErrorDrift } from "./core/schema/validator.ts";
 import {
   appendStatusLog,
   archiveWorkstream,
@@ -13,10 +13,10 @@ import {
   migrateWorkstreamToV1,
   reconcileRemoteDoneTasks,
   syncWorkstreamDocs,
-} from "./schema/writer.ts";
-import { formatPresenceLabel } from "./state/presence.ts";
+} from "./core/schema/writer.ts";
+import { formatPresenceLabel } from "./core/presence.ts";
 import type { WorkstreamSessionStore } from "./state/session.ts";
-import { draftStatusComment, type TrackerRuntime } from "./trackers/types.ts";
+import { draftStatusComment, type TrackerRuntime } from "./core/trackers/types.ts";
 import { openWorkstreamDashboard } from "./ui/overlay.ts";
 
 const SUBCOMMANDS: Array<{ value: string; description: string }> = [

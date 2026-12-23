@@ -4,20 +4,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { buildDefaultConfigForRoot } from "../src/config.ts";
-import { createWorkstream } from "../src/schema/writer.ts";
+import { buildDefaultConfigForRoot } from "../src/core/config.ts";
+import { createWorkstream } from "../src/core/schema/writer.ts";
 import {
   formatPresenceLabel,
   WorkstreamPresenceRegistry,
-} from "../src/state/presence.ts";
+} from "../src/core/presence.ts";
 import {
   suggestWorkstreamForWorkspace,
   WORKSTREAM_BIND_ENTRY_TYPE,
   WORKSTREAM_CONTEXT_MESSAGE_TYPE,
   WorkstreamSessionStore,
 } from "../src/state/session.ts";
-import { TrackerCache } from "../src/trackers/cache.ts";
-import { TrackerRegistry } from "../src/trackers/registry.ts";
+import { TrackerCache } from "../src/core/trackers/cache.ts";
+import { TrackerRegistry } from "../src/core/trackers/registry.ts";
 
 function makeFakePi(appended: Array<{ customType: string; data: unknown }>): ExtensionAPI {
   return {

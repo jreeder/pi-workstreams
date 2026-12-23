@@ -1,23 +1,25 @@
 import { resolve } from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { withFileMutationQueue, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { KeyId } from "@earendil-works/pi-tui";
 import { registerWorkstreamCommands } from "./commands.ts";
 import {
   formatShortcutHint,
   loadWorkstreamUserSettings,
-} from "./config.ts";
+} from "./core/config.ts";
+import { setHostMutationRunner } from "./core/schema/writer.ts";
 import {
   suggestWorkstreamForWorkspace,
   WorkstreamSessionStore,
 } from "./state/session.ts";
 import { registerWorkstreamTool } from "./tools.ts";
-import type { IssueTrackerAdapter } from "./trackers/types.ts";
+import type { IssueTrackerAdapter } from "./core/trackers/types.ts";
 import { openWorkstreamDashboard } from "./ui/overlay.ts";
 import { registerWorkstreamEntryRenderers } from "./ui/renderers.ts";
 import { applyWorkstreamStatusAndTitle } from "./ui/status.ts";
 import { WorkstreamWidgetController } from "./ui/widget.ts";
 
 export default function workstreamsExtension(pi: ExtensionAPI): void {
+  setHostMutationRunner(withFileMutationQueue);
   const userSettings = loadWorkstreamUserSettings();
   const dashboardShortcutHint = formatShortcutHint(userSettings.shortcuts.dashboard);
   const toggleWidgetShortcutHint = formatShortcutHint(userSettings.shortcuts.toggleWidget);
@@ -179,19 +181,7 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
 }
 
 // Re-export core types & helpers for programmatic consumers and tests
-export * from "./config.ts";
-export * from "./schema/frontmatter.ts";
-export * from "./schema/model.ts";
-export * from "./schema/parser.ts";
-export * from "./schema/validator.ts";
-export * from "./schema/writer.ts";
-export * from "./state/presence.ts";
+export * from "./core/index.ts";
 export * from "./state/session.ts";
-export * from "./trackers/cache.ts";
-export * from "./trackers/github.ts";
-export * from "./trackers/gitlab.ts";
-export * from "./trackers/mcp-bridge.ts";
-export * from "./trackers/registry.ts";
-export * from "./trackers/types.ts";
 export { renderProgressBar, renderWorkstreamWidgetLines, WorkstreamWidgetController } from "./ui/widget.ts";
 export { formatFooterBadge, formatTerminalTitle } from "./ui/status.ts";

@@ -4,7 +4,7 @@ import {
   parseFrontmatter,
   serializeFrontmatter,
   upsertFrontmatter,
-} from "../src/schema/frontmatter.ts";
+} from "../src/core/schema/frontmatter.ts";
 
 test("parseFrontmatter parses scalars, inline arrays, nested maps, and object lists", () => {
   const input = [

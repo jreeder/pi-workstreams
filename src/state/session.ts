@@ -1,14 +1,14 @@
 import { watch, type FSWatcher } from "node:fs";
 import { basename, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { buildDefaultConfigForRoot, discoverWorkstreamsConfig } from "../config.ts";
-import type { Workstream, WorkstreamsProjectConfig } from "../schema/model.ts";
-import { findWorkstreamBySlug, listWorkstreams } from "../schema/parser.ts";
-import { TrackerRegistry } from "../trackers/registry.ts";
+import { buildDefaultConfigForRoot, discoverWorkstreamsConfig } from "../core/config.ts";
+import type { Workstream, WorkstreamsProjectConfig } from "../core/schema/model.ts";
+import { findWorkstreamBySlug, listWorkstreams } from "../core/schema/parser.ts";
+import { TrackerRegistry } from "../core/trackers/registry.ts";
 import {
   WorkstreamPresenceRegistry,
   type PresenceEntry,
-} from "./presence.ts";
+} from "../core/presence.ts";
 
 export const WORKSTREAM_BIND_ENTRY_TYPE = "workstream-bind";
 export const WORKSTREAM_CONTEXT_MESSAGE_TYPE = "workstream-context";

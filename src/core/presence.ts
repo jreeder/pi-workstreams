@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import type { Workstream } from "../schema/model.ts";
+import type { Workstream } from "./schema/model.ts";
 
 export interface PresenceEntry {
   sessionId: string;

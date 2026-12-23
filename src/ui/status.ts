@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { Workstream } from "../schema/model.ts";
-import { countWarningOrErrorDrift } from "../schema/validator.ts";
+import type { Workstream } from "../core/schema/model.ts";
+import { countWarningOrErrorDrift } from "../core/schema/validator.ts";
 import type { SessionStoreSnapshot, WorkstreamSessionStore } from "../state/session.ts";
 
 export const WORKSTREAM_STATUS_KEY = "workstream";
