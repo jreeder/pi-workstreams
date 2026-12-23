@@ -34,6 +34,7 @@ import {
   draftStatusComment,
   type TrackerRuntime,
 } from "../core/trackers/types.ts";
+import { userDialogs } from "./dialogs.ts";
 import { renderProgressBar } from "./widget.ts";
 
 type ListScope = "active" | "completed";
@@ -1199,7 +1200,8 @@ export async function openWorkstreamDashboard(
 
   store.refreshFromDisk(false);
 
-  const action = await ctx.ui.custom<OverlayAction>(
+  const dialogs = userDialogs(pi, ctx.ui);
+  const action = await dialogs.custom<OverlayAction>(
     (tui, theme, _kb, done) => new WorkstreamDashboardComponent(tui, theme, store, done),
     {
       overlay: true,
@@ -1233,14 +1235,14 @@ export async function openWorkstreamDashboard(
 
     case "set_root": {
       const defaultSuggestion = snap.config?.root ?? "workstreams";
-      const rootInput = await ctx.ui.input(
+      const rootInput = await dialogs.input(
         "Workstreams root folder (relative to cwd or absolute):",
         defaultSuggestion,
       );
       if (!rootInput?.trim()) return;
       const saved = saveProjectWorkstreamsRoot(ctx.cwd, rootInput.trim());
       if (!existsSync(saved.config.root)) {
-        const createNow = await ctx.ui.confirm(
+        const createNow = await dialogs.confirm(
           `Create '${saved.config.root}'?`,
           "Folder does not exist yet. Initialize active/, completed/, and active/README.md?",
         );
@@ -1259,7 +1261,7 @@ export async function openWorkstreamDashboard(
     case "new": {
       let cfg = snap.config;
       if (!cfg) {
-        const rootInput = await ctx.ui.input(
+        const rootInput = await dialogs.input(
           "Workstreams root folder (relative to cwd or absolute):",
           "workstreams",
         );
@@ -1269,14 +1271,14 @@ export async function openWorkstreamDashboard(
         store.setConfig(saved.config);
         cfg = saved.config;
       }
-      const slugInput = await ctx.ui.input("New workstream slug (kebab-case):", "my-workstream");
+      const slugInput = await dialogs.input("New workstream slug (kebab-case):", "my-workstream");
       if (!slugInput?.trim()) return;
       const slug = slugify(slugInput);
       if (!slug) {
         ctx.ui.notify(`Invalid slug: ${slugInput}`, "error");
         return;
       }
-      const goal = await ctx.ui.input("Goal / scope (optional):", "");
+      const goal = await dialogs.input("Goal / scope (optional):", "");
       try {
         const created = await createWorkstream(cfg, {
           slug,
@@ -1293,7 +1295,7 @@ export async function openWorkstreamDashboard(
     case "log": {
       const ws = snap.workstreams.find((w) => w.slug === action.slug);
       if (!ws) return;
-      const note = await ctx.ui.input(`Append status entry to ${ws.slug}/status.md:`, "");
+      const note = await dialogs.input(`Append status entry to ${ws.slug}/status.md:`, "");
       if (!note?.trim()) return;
       await appendStatusLog(ws, { title: note.trim(), completed: note.trim() });
       store.clearUnsyncedCounter();
@@ -1315,7 +1317,7 @@ export async function openWorkstreamDashboard(
     case "migrate": {
       const ws = snap.workstreams.find((w) => w.slug === action.slug);
       if (!snap.config || !ws) return;
-      const ok = await ctx.ui.confirm(
+      const ok = await dialogs.confirm(
         `Migrate '${ws.slug}' to workstream/v1?`,
         "Adds canonical YAML frontmatter and managed Phase Overview markers while preserving prose.",
       );
@@ -1329,7 +1331,7 @@ export async function openWorkstreamDashboard(
     case "archive": {
       const ws = snap.workstreams.find((w) => w.slug === action.slug);
       if (!snap.config || !ws) return;
-      const ok = await ctx.ui.confirm(
+      const ok = await dialogs.confirm(
         `Archive '${ws.slug}'?`,
         `Moves active/${ws.slug} -> completed/${ws.slug} and removes it from active/README.md.`,
       );
@@ -1383,7 +1385,7 @@ export async function openWorkstreamDashboard(
         ctx.ui.notify("No linked issue on this workstream. Run `/ws link <ISSUE>` first.", "warning");
         return;
       }
-      const edited = await ctx.ui.editor(`Status comment for ${targetId}:`, draftStatusComment(ws));
+      const edited = await dialogs.editor(`Status comment for ${targetId}:`, draftStatusComment(ws));
       if (!edited?.trim()) return;
       const adapter = store.trackers.resolveAdapter(targetId, ws.tracker);
       if (adapter?.id === "jira") {
@@ -1406,7 +1408,7 @@ export async function openWorkstreamDashboard(
     case "create_issue": {
       const ws = snap.workstreams.find((w) => w.slug === action.slug);
       if (!ws) return;
-      const title = await ctx.ui.input("Follow-up issue title:", "");
+      const title = await dialogs.input("Follow-up issue title:", "");
       if (!title?.trim()) return;
       const prompt = `Use \`workstream({ action: "create_issue", slug: "${ws.slug}", title: ${JSON.stringify(title.trim())} })\` to create and link a remote follow-up issue.`;
       if (ctx.isIdle()) pi.sendUserMessage(prompt);
