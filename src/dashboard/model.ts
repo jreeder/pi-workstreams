@@ -1,0 +1,142 @@
+import { dirname, resolve } from "node:path";
+import type { Workstream, WorkstreamsProjectConfig } from "../core/schema/model.ts";
+import type { ListedStatusCard } from "../core/status/cards.ts";
+import type { TmuxWindow } from "../mux/tmux.ts";
+
+/**
+ * `starting`: its window is open, but Pi has not reported in.
+ * `failed`: Pi exited with an error, which its window still shows.
+ * `stopped`: no session.
+ */
+export type RowState = ListedStatusCard["status"] | "starting" | "failed" | "stopped";
+
+export interface DashboardRow {
+  /** Stays the same across refreshes. */
+  key: string;
+  projectDir: string;
+  slug: string;
+  state: RowState;
+  sideAgentId?: string;
+  doneTasks?: number;
+  totalTasks?: number;
+  /** Epoch ms since when the session is in this state. */
+  since?: number;
+  detail: string;
+  pid?: number;
+  window?: TmuxWindow;
+}
+
+export interface DashboardModel {
+  waiting: DashboardRow[];
+  projects: Array<{ dir: string; rows: DashboardRow[] }>;
+}
+
+export interface ProjectWorkstreams {
+  config: WorkstreamsProjectConfig;
+  /** Not archived. */
+  workstreams: Workstream[];
+}
+
+const NEEDS_USER: ReadonlySet<RowState> = new Set(["attention", "error", "failed"]);
+
+function describeSession(card: ListedStatusCard): string {
+  if (card.status === "attention") return card.waitingFor?.title ?? "Waiting for your answer";
+  return card.activity ?? "";
+}
+
+function describeStopped(ws: Workstream): string {
+  const phase = ws.currentPhaseLabel ?? "";
+  return ws.lifecycle === "active" ? phase : [ws.lifecycle, phase].filter(Boolean).join(" · ");
+}
+
+function buildWorkstreamRows(
+  projectDir: string,
+  root: string,
+  slug: string,
+  ws: Workstream | undefined,
+  cards: ListedStatusCard[],
+  windows: TmuxWindow[],
+): DashboardRow[] {
+  const base = {
+    projectDir,
+    slug,
+    doneTasks: ws?.progress.doneTasks,
+    totalTasks: ws?.progress.totalTasks,
+  };
+  const live = cards.filter((c) => c.status !== "exited");
+  const rows: DashboardRow[] = live.map((card) => ({
+    ...base,
+    key: card.id,
+    state: card.status,
+    sideAgentId: card.sideAgentId,
+    since: card.lastActivity,
+    detail: describeSession(card),
+    pid: card.pid,
+  }));
+  if (live.some((c) => !c.sideAgentId)) return rows;
+
+  // No lead session: one row says why, and starts one.
+  const lead = { ...base, key: `${root}\n${slug}` };
+  const window = windows[0];
+  const crashed = cards.filter((c) => c.status === "exited" && !c.sideAgentId).at(-1);
+  if (window) {
+    const detail = window.dead ? "Pi exited while starting" : "Pi isn't ready; it may be asking for project trust";
+    rows.unshift({ ...lead, state: window.dead ? "failed" : "starting", detail, window });
+  } else if (crashed) {
+    rows.unshift({ ...lead, state: "exited", since: crashed.lastActivity, detail: describeSession(crashed) });
+  } else if (ws) {
+    rows.unshift({ ...lead, state: "stopped", detail: describeStopped(ws) });
+  }
+  return rows;
+}
+
+/** Sessions that need the user come first, longest wait first. The rest are grouped by project folder. */
+export function buildDashboard(
+  projects: ProjectWorkstreams[],
+  cards: ListedStatusCard[],
+  windows: TmuxWindow[],
+): DashboardModel {
+  const groups = new Map<string, { dir: string; workstreams: Map<string, Workstream | undefined> }>();
+  for (const { config, workstreams } of projects) {
+    groups.set(resolve(config.root), {
+      dir: config.projectDir,
+      workstreams: new Map(workstreams.map((ws) => [ws.slug, ws])),
+    });
+  }
+  // A session can also work on an archived workstream, or in a project that was not recorded.
+  const running = [
+    ...cards.filter((c) => c.status !== "exited").map((c) => ({ root: resolve(c.root), slug: c.workstream })),
+    ...windows.map((w) => ({ root: resolve(w.root), slug: w.slug })),
+  ];
+  for (const { root, slug } of running) {
+    const group = groups.get(root) ?? { dir: dirname(root), workstreams: new Map() };
+    groups.set(root, group);
+    if (!group.workstreams.has(slug)) group.workstreams.set(slug, undefined);
+  }
+
+  const waiting: DashboardRow[] = [];
+  const grouped: DashboardModel["projects"] = [];
+  for (const [root, { dir, workstreams }] of groups) {
+    const rows = [...workstreams].flatMap(([slug, ws]) =>
+      buildWorkstreamRows(
+        dir,
+        root,
+        slug,
+        ws,
+        cards.filter((c) => c.workstream === slug && resolve(c.root) === root),
+        windows.filter((w) => w.slug === slug && resolve(w.root) === root),
+      ),
+    );
+    waiting.push(...rows.filter((r) => NEEDS_USER.has(r.state)));
+    const others = rows.filter((r) => !NEEDS_USER.has(r.state));
+    others.sort((a, b) => Number(a.state === "stopped") - Number(b.state === "stopped"));
+    if (others.length > 0) grouped.push({ dir, rows: others });
+  }
+  waiting.sort((a, b) => (a.since ?? 0) - (b.since ?? 0));
+  grouped.sort((a, b) => a.dir.localeCompare(b.dir));
+  return { waiting, projects: grouped };
+}
+
+export function selectableRows(model: DashboardModel): DashboardRow[] {
+  return [...model.waiting, ...model.projects.flatMap((p) => p.rows)];
+}

@@ -2,10 +2,15 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 
-export interface TmuxWindow {
-  /** Unique on the server, such as `@12`. */
+export interface TmuxTarget {
+  /** Window id, unique on the server, such as `@12`. */
   id: string;
   session: string;
+  /** Pane id, such as `%7`. Without it, the window's active pane is shown. */
+  pane?: string;
+}
+
+export interface TmuxWindow extends TmuxTarget {
   /** Its command failed, and the window only stays open to show the error. */
   dead: boolean;
   /** Set on windows opened by `openWindow`, and empty on all others. */
@@ -116,16 +121,39 @@ export function closeWindow(window: TmuxWindow): void {
   tmux(["kill-window", "-t", window.id]);
 }
 
+/** The pane a process runs in, found through its parent processes, or undefined outside tmux. */
+export function findPaneOfProcess(pid: number): TmuxTarget | undefined {
+  const panes = new Map(
+    rows(tmux(["list-panes", "-a", "-F", "#{pane_pid}\t#{pane_id}\t#{window_id}\t#{session_name}"])).map(
+      ([panePid, pane, id = "", session = ""]) => [Number(panePid), { pane, id, session }],
+    ),
+  );
+  const parents = new Map(
+    spawnSync("ps", ["-axo", "pid=,ppid="], { encoding: "utf8" })
+      .stdout.split("\n")
+      .map((line) => line.trim().split(/\s+/).map(Number) as [number, number]),
+  );
+  for (let current: number | undefined = pid; current; current = parents.get(current)) {
+    const pane = panes.get(current);
+    if (pane) return pane;
+  }
+  return undefined;
+}
+
+function targetSpec(target: TmuxTarget): string {
+  return `=${target.session}:${target.id}${target.pane ? `.${target.pane}` : ""}`;
+}
+
 /** Switches the tmux client this process runs in to the window. False outside tmux. */
-export function switchToWindow(window: TmuxWindow): boolean {
+export function switchToWindow(target: TmuxTarget): boolean {
   if (!process.env.TMUX) return false;
-  return tmux(["switch-client", "-t", `=${window.session}:${window.id}`]).ok;
+  return tmux(["switch-client", "-t", targetSpec(target)]).ok;
 }
 
 /** Shows the window in this terminal, and returns when the user detaches from it. */
-export function attachWindow(window: TmuxWindow): void {
-  if (switchToWindow(window)) return;
+export function attachWindow(target: TmuxTarget): void {
+  if (switchToWindow(target)) return;
   const { TMUX: _stale, ...env } = process.env;
-  const res = spawnSync("tmux", ["attach-session", "-t", `=${window.session}:${window.id}`], { stdio: "inherit", env });
-  if (res.status !== 0) throw new Error(`tmux could not attach to ${window.session}.`);
+  const res = spawnSync("tmux", ["attach-session", "-t", targetSpec(target)], { stdio: "inherit", env });
+  if (res.status !== 0) throw new Error(`tmux could not attach to ${target.session}.`);
 }

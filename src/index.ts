@@ -6,6 +6,7 @@ import {
   formatShortcutHint,
   loadWorkstreamUserSettings,
 } from "./core/config.ts";
+import { recordProject } from "./core/projects.ts";
 import { setHostMutationRunner } from "./core/schema/writer.ts";
 import {
   suggestWorkstreamForWorkspace,
@@ -88,7 +89,8 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
   // Lifecycle: session start / reload / resume / fork
   pi.on("session_start", async (event, ctx) => {
     currentCtx = ctx;
-    store.discover(ctx.cwd);
+    const project = store.discover(ctx.cwd);
+    if (project) recordProject(project);
     store.reconstructFromBranch(ctx);
     store.pruneExitedCards();
 

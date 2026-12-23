@@ -394,6 +394,7 @@ export function discoverWorkstreamsConfig(
           ? resolveMaybeRelative(dir, raw.templatesDir)
           : join(dir, ".pi", "workstreams", "templates");
         return {
+          projectDir: dir,
           root,
           activeDir,
           completedDir,
@@ -430,6 +431,7 @@ export function discoverWorkstreamsConfig(
         const layout = resolveRootLayout(candidate);
         const projectTemplates = join(dir, ".pi", "workstreams", "templates");
         return {
+          projectDir: dir,
           root: candidate,
           activeDir: layout.activeDir,
           completedDir: layout.completedDir,
@@ -461,6 +463,7 @@ export function buildDefaultConfigForRoot(
     agentDir: options.agentDir,
   });
   return {
+    projectDir: resolve(projectDir ?? dirname(root)),
     root,
     activeDir: layout.activeDir,
     completedDir: layout.completedDir,

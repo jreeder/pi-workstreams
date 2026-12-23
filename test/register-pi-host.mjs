@@ -48,3 +48,6 @@ if (!hasLocalHostDeps) {
     register(`data:text/javascript,${encodeURIComponent(hookSource)}`);
   }
 }
+
+// Keep tests out of the real ~/.pi. Set last, because the lookup above needs the real home.
+process.env.HOME = mkdtempSync(join(tmpdir(), "pi-ws-home-"));
