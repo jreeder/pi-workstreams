@@ -162,6 +162,8 @@ export interface Workstream {
 }
 
 export interface WorkstreamsProjectConfig {
+  /** The folder the root was found from. Pi sessions for its workstreams start here. */
+  projectDir: string;
   root: string;
   activeDir: string;
   completedDir: string;

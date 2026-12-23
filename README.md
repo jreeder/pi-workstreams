@@ -120,6 +120,21 @@ To start Pi with other arguments, set the command in `~/.pi/agent/settings.json`
 { "workstreams": { "launchCommand": ["pi", "--model", "my-model"] } }
 ```
 
+## Dashboard (`ws`)
+
+Run `ws` in a terminal to see the workstreams and Pi sessions of every project on the machine. Sessions that need you (a waiting dialog, an error, or a failed start) are at the top. The rest are grouped by project folder.
+
+| Key | Action |
+| :--- | :--- |
+| `↑`/`↓` or `k`/`j` | Select |
+| `Enter` | Go to the session's tmux pane. Outside tmux, detaching brings you back to the dashboard |
+| `o` | Start a session for the workstream, with an optional first prompt |
+| `q` | Quit |
+
+- `Enter` also finds sessions you started yourself, as long as they run in tmux.
+- A session started here gets the environment direnv loads for its own project folder, not the dashboard's. If the folder has an `.envrc` and direnv is not on `PATH`, the start is refused.
+- A project appears once Pi (with this extension) or `ws` has run in its folder. The list is kept in `~/.pi/ws/projects/`.
+
 ## Status Cards
 
 A session bound to a workstream writes `~/.pi/ws/status/<session-id>.json` whenever its state changes, and deletes it on exit. Other tools can read the directory.

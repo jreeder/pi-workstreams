@@ -19,6 +19,7 @@
 
 ### Added
 
+- `ws` without arguments opens a dashboard of the workstreams and Pi sessions of every project on the machine. Sessions that need you come first. `Enter` goes to a session's tmux pane, and `o` starts one with its own project's direnv environment.
 - Workstreams can be started in their own Pi session, in a window of the project's tmux session: `o` in `/ws`, `/ws start <slug> [prompt]`, or the new `ws start` shell command. The session inherits the environment of the one that started it, including direnv variables. `workstreams.launchCommand` in `~/.pi/agent/settings.json` sets how Pi is started.
 - Auto-discovery of top-level `workstreams/` folders (both standard `active/`/`completed/` and flat `<root>/<slug>/` layouts), configurable `workstreams.root` in `settings.json`, `/ws root [path]`, and `R` in the `/ws` overlay.
 

@@ -4,7 +4,7 @@ import { discoverWorkstreamsConfig, loadLaunchCommand } from "../core/config.ts"
 import { findWorkstreamBySlug } from "../core/schema/parser.ts";
 import { StatusCardStore, type ListedStatusCard } from "../core/status/cards.ts";
 import { closeWindow, listWorkstreamWindows, openWindow, readFailure, type TmuxWindow } from "../mux/tmux.ts";
-import { createLaunchScript } from "./environment.ts";
+import { createLaunchScript, withFolderEnvironment } from "./environment.ts";
 
 const READY_TIMEOUT_MS = 10_000;
 const POLL_MS = 100;
@@ -21,11 +21,20 @@ function findLead(root: string, slug: string): ListedStatusCard | undefined {
     .find((c) => c.status !== "exited" && !c.sideAgentId && c.workstream === slug && resolve(c.root) === root);
 }
 
+export interface StartOptions {
+  slug: string;
+  prompt?: string;
+  /** The folder Pi starts in. */
+  cwd: string;
+  /** Load direnv for `cwd`, for callers that may run in another project's environment. */
+  loadFolderEnvironment?: boolean;
+}
+
 /**
  * Starts the lead session of a workstream in a background tmux window, with
  * this process's environment. Returns the existing window if it already runs.
  */
-export function startWorkstream(options: { slug: string; prompt?: string; cwd: string }): StartResult {
+export function startWorkstream(options: StartOptions): StartResult {
   const cwd = resolve(options.cwd);
   const config = discoverWorkstreamsConfig(cwd);
   if (!config) throw new Error(`No workstreams directory found from ${cwd}.`);
@@ -46,13 +55,14 @@ export function startWorkstream(options: { slug: string; prompt?: string; cwd: s
     const where = lead.pid === process.pid ? "this Pi session" : `another Pi session (pid ${lead.pid}, ${lead.cwd})`;
     throw new Error(`'${ws.slug}' is already open in ${where}. Run /ws off there first.`);
   }
-  if (previous) closeWindow(previous);
 
-  const script = createLaunchScript([
+  const pi = [
     ...loadLaunchCommand(),
     ...["--workstream", ws.slug, "--name", ws.slug],
     ...(options.prompt ? ["--", options.prompt] : []),
-  ]);
+  ];
+  const script = createLaunchScript(options.loadFolderEnvironment ? withFolderEnvironment(pi, cwd) : pi);
+  if (previous) closeWindow(previous);
   try {
     const window = openWindow({ cwd, sessionName: basename(cwd), root, slug: ws.slug, argv: script.argv });
     return { window, alreadyRunning: false };
@@ -75,7 +85,7 @@ export async function waitUntilReady(window: TmuxWindow): Promise<boolean> {
 }
 
 /** Starts a workstream in the background and says how it went, for callers that don't attach. */
-export async function startInBackground(options: { slug: string; prompt?: string; cwd: string }): Promise<string> {
+export async function startInBackground(options: StartOptions): Promise<string> {
   const { window, alreadyRunning } = startWorkstream(options);
   const place = `tmux session ${window.session}`;
   if (alreadyRunning) return `'${window.slug}' is already running in ${place}.`;

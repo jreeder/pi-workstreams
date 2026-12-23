@@ -1,7 +1,8 @@
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 /** Describes the terminal or session a process runs in, so it is wrong in any other. */
 const PER_TERMINAL = [
@@ -55,4 +56,23 @@ export function createLaunchScript(argv: string[], env: NodeJS.ProcessEnv = proc
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   writeFileSync(path, script, { encoding: "utf8", mode: 0o600 });
   return { argv: ["/bin/sh", path, ...argv], discard: () => rmSync(path, { force: true }) };
+}
+
+function findEnvrc(folder: string): string | undefined {
+  const path = join(folder, ".envrc");
+  if (existsSync(path)) return path;
+  const parent = dirname(folder);
+  return parent === folder ? undefined : findEnvrc(parent);
+}
+
+/**
+ * Makes `argv` run with the direnv environment of `folder` in place of the
+ * caller's. `direnv exec` also unloads what direnv had loaded for another
+ * project, so one project's keys never reach another.
+ */
+export function withFolderEnvironment(argv: string[], folder: string): string[] {
+  if (!spawnSync("direnv", ["version"]).error) return ["direnv", "exec", folder, ...argv];
+  const envrc = findEnvrc(folder);
+  if (envrc) throw new Error(`direnv is not on PATH, so ${envrc} can't be loaded.`);
+  return argv;
 }

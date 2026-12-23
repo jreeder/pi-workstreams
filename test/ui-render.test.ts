@@ -7,6 +7,7 @@ import type { Theme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth, type TUI } from "@earendil-works/pi-tui";
 import { buildDefaultConfigForRoot } from "../src/core/config.ts";
 import { createWorkstream, setPlanTaskChecked } from "../src/core/schema/writer.ts";
+import type { Workstream } from "../src/core/schema/model.ts";
 import { findWorkstreamBySlug } from "../src/core/schema/parser.ts";
 import { WorkstreamPresenceRegistry } from "../src/core/presence.ts";
 import { StatusCardStore } from "../src/core/status/cards.ts";
@@ -321,15 +322,27 @@ test("WorkstreamDashboardComponent Issues tab reconciles remote-Done tasks and i
 
     // Press 'x' to check off remote-Done task
     comp.handleInput("x");
-    await new Promise((r) => setTimeout(r, 30));
-    let updated = findWorkstreamBySlug(cfg, "tracker-ui")!;
+    // Key handlers write files in the background, for as long as the machine needs
+    const waitForDocs = async (done: (ws: Workstream) => boolean): Promise<Workstream> => {
+      const deadline = Date.now() + 5000;
+      let ws = findWorkstreamBySlug(cfg, "tracker-ui")!;
+      while (!done(ws) && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 10));
+        ws = findWorkstreamBySlug(cfg, "tracker-ui")!;
+      }
+      return ws;
+    };
+    let updated = await waitForDocs((ws) => ws.phases[0]?.tasks[0]?.checked === true);
     assert.equal(updated.phases[0]?.tasks[0]?.checked, true, "P1.1 should now be checked off");
 
     // Re-render and press 'i' to import unlinked Epic child DEMO-102
     frame = comp.render(118);
     comp.handleInput("i");
-    await new Promise((r) => setTimeout(r, 30));
-    updated = findWorkstreamBySlug(cfg, "tracker-ui")!;
+    updated = await waitForDocs(
+      (ws) =>
+        ws.links.some((l) => l.id === "DEMO-102") &&
+        ws.phases.some((p) => p.tasks.some((t) => t.issueKeys.includes("DEMO-102"))),
+    );
     assert.ok(
       updated.phases[0]?.tasks.some((t) => t.issueKeys.includes("DEMO-102")),
       "DEMO-102 should be imported into plan.md",

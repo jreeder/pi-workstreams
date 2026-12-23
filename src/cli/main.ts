@@ -1,12 +1,18 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
+import { discoverWorkstreamsConfig } from "../core/config.ts";
+import { recordProject } from "../core/projects.ts";
+import { runDashboard } from "../dashboard/app.ts";
 import { startInBackground, startWorkstream } from "../launch/start.ts";
 import { attachWindow } from "../mux/tmux.ts";
 
-const USAGE = `Usage: ws start <slug> [prompt] [-d]
+const USAGE = `Usage: ws
+       ws start <slug> [prompt] [-d]
 
-Start a Pi session for a workstream, in a window of this folder's tmux
-session. If it is already running, go to it.
+ws shows the workstreams and Pi sessions of every project on this machine.
+
+ws start opens a Pi session for a workstream, in a window of this folder's
+tmux session. If it is already running, it goes to it.
 
   -d, --detach  Leave it in the background
   -h, --help    Show this help`;
@@ -23,10 +29,18 @@ async function main(): Promise<void> {
     console.log(USAGE);
     return;
   }
+  const project = discoverWorkstreamsConfig(process.cwd());
+  if (project) recordProject(project);
+
   const [command, slug, ...prompt] = positionals;
+  const interactive = process.stdin.isTTY === true && process.stdout.isTTY === true;
+  if (command === undefined && interactive) {
+    await runDashboard();
+    process.exit(); // Don't wait for a session that is still starting
+  }
   if (command !== "start" || !slug) throw new Error(USAGE);
   const options = { slug, prompt: prompt.join(" ").trim() || undefined, cwd: process.cwd() };
-  if (values.detach || !process.stdin.isTTY || !process.stdout.isTTY) {
+  if (values.detach || !interactive) {
     console.log(await startInBackground(options));
   } else {
     attachWindow(startWorkstream(options).window);
