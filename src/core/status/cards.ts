@@ -35,6 +35,8 @@ export interface StatusCard {
   /** First line of the prompt that started the latest run. */
   activity?: string;
   waitingFor?: WaitingFor;
+  /** The session's own run is over, but its subagents still work. `status` is then `working`. */
+  subagentsRunning?: boolean;
   cwd: string;
   branch?: string;
   model?: string;

@@ -146,7 +146,7 @@ test("workstreamsExtension registers configured shortcuts from PI_CODING_AGENT_D
 
     const registeredShortcuts: string[] = [];
     const fakePi = {
-      events: { on: () => {} },
+      events: { on: () => () => {}, emit: () => {} },
       registerFlag: () => {},
       registerTool: () => {},
       registerCommand: () => {},

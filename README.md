@@ -232,12 +232,14 @@ A session bound to a workstream writes `~/.pi/ws/status/<session-id>.json` whene
 
 | `status` | Meaning |
 | :--- | :--- |
-| `working` | A run is in progress |
+| `working` | A run is in progress, or subagents started with [pi-subagents](https://github.com/nicobailon/pi-subagents) are still running after it |
 | `idle` | The last run finished |
 | `attention` | A dialog is waiting for the user; `waitingFor` has its kind, title, and start time |
 | `error` | The last run ended in an error |
 
 Cards also hold the workstream and root, cwd, branch, model, session file, and the first line of the latest prompt. The full schema is `StatusCard` in `src/core/status/cards.ts`.
+
+While subagents keep a session `working`, `subagentsRunning` is `true`. Pi then also reports `working` to its terminal instead of `done`, so Rex shows the session as active. herdr 0.9.5 can't: its status dot stays idle, and only the label from pi-subagents mentions them. herdr's preview build of 2026-12-05 reads Pi's report and shows it as working.
 
 A crashed session leaves its card behind. Readers detect that by comparing `pid` and `processStart` with the running process; `StatusCardStore.list()` does this and returns such cards as `exited`. They are deleted after 7 days.
 

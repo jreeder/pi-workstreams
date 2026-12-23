@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- A session whose subagents (pi-subagents) are still running after its own run ended shows as `working` instead of `idle`, in the dashboards and in Rex. herdr needs a build newer than 0.9.5 for this.
 - A `.pi/workstreams.json` without `root` now finds the usual folders, such as `workstreams/`. Before, it always meant `project_docs/workstreams`.
 - Sessions that update `active/README.md` at the same time no longer drop each other's entries. Updates take a cross-process lock in `~/.pi/ws/locks/`, and a lock left by a crashed session is cleared automatically.
 - Dialogs that wait for the user (archive, migrate, publish, issue creation, text prompts, pickers, and the `/ws` dashboard) now emit `herdr:blocked` on `pi.events`, so herdr's pi integration shows the session as blocked until they are answered.
