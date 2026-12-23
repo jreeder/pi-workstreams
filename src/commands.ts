@@ -23,7 +23,7 @@ import { startFromPi } from "./ui/start.ts";
 
 const SUBCOMMANDS: Array<{ value: string; description: string }> = [
   { value: "use", description: "Bind session to a workstream slug" },
-  { value: "start", description: "Open a workstream in its own Pi session in tmux: start <slug> [task]" },
+  { value: "start", description: "Open a workstream in its own Pi session: start <slug> [task]" },
   { value: "off", description: "Detach session from active workstream" },
   { value: "new", description: "Create a new canonical workstream (supports --from <ISSUE>)" },
   { value: "root", description: "Set the workstreams root folder (saves to .pi/workstreams.json)" },

@@ -71,7 +71,7 @@ async function setup(t: TestContext, launch: string[] = [], settings: Record<str
   );
   writeFileSync(
     join(agentDir, "settings.json"),
-    JSON.stringify({ workstreams: { launchCommand: [process.execPath, fakePi, ...launch], ...settings } }),
+    JSON.stringify({ workstreams: { launchCommand: [process.execPath, fakePi, ...launch], sessionManager: "tmux", ...settings } }),
   );
 
   const { TMUX: _tmux, TMUX_PANE: _pane, ...baseEnv } = process.env;
@@ -167,7 +167,7 @@ test("a session lets go of the workstream it hands over, but not if the start fa
 
   await call({ action: "create", slug: "beta" });
   assert.equal(bound(), "beta");
-  writeFileSync(join(env.PI_CODING_AGENT_DIR, "settings.json"), JSON.stringify({ workstreams: { launchCommand: ["false"] } }));
+  writeFileSync(join(env.PI_CODING_AGENT_DIR, "settings.json"), JSON.stringify({ workstreams: { launchCommand: ["false"], sessionManager: "tmux" } }));
   await assert.rejects(call({ action: "start", slug: "beta" }), /Pi exited while starting 'beta'/);
   assert.equal(bound(), "beta");
 });

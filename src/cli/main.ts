@@ -3,15 +3,15 @@ import { discoverWorkstreamsConfig } from "../core/config.ts";
 import { recordProject } from "../core/projects.ts";
 import { runDashboard } from "../dashboard/app.ts";
 import { startInBackground, startWorkstream } from "../launch/start.ts";
-import { attachWindow } from "../mux/tmux.ts";
+import { attachWindow } from "../mux/index.ts";
 
 const USAGE = `Usage: ws
        ws start <slug> [task] [-d]
 
 ws shows the workstreams and Pi sessions of every project on this machine.
 
-ws start opens a Pi session for a workstream, in a window of this folder's
-tmux session. If it is already running, it goes to it.
+ws start opens a Pi session for a workstream, in the tmux session or herdr
+workspace of this folder. If it is already running, it goes to it.
 
   -d, --detach  Leave it in the background
   -h, --help    Show this help`;

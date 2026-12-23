@@ -1,7 +1,7 @@
 import { dirname, resolve } from "node:path";
 import type { Workstream, WorkstreamsProjectConfig } from "../core/schema/model.ts";
 import type { ListedStatusCard } from "../core/status/cards.ts";
-import type { TmuxWindow } from "../mux/tmux.ts";
+import type { ManagedWindow } from "../mux/index.ts";
 
 /**
  * `starting`: its window is open, but Pi has not reported in.
@@ -23,7 +23,7 @@ export interface DashboardRow {
   since?: number;
   detail: string;
   pid?: number;
-  window?: TmuxWindow;
+  window?: ManagedWindow;
 }
 
 export interface DashboardModel {
@@ -55,7 +55,7 @@ function buildWorkstreamRows(
   slug: string,
   ws: Workstream | undefined,
   cards: ListedStatusCard[],
-  windows: TmuxWindow[],
+  windows: ManagedWindow[],
 ): DashboardRow[] {
   const base = {
     projectDir,
@@ -94,7 +94,7 @@ function buildWorkstreamRows(
 export function buildDashboard(
   projects: ProjectWorkstreams[],
   cards: ListedStatusCard[],
-  windows: TmuxWindow[],
+  windows: ManagedWindow[],
 ): DashboardModel {
   const groups = new Map<string, { dir: string; workstreams: Map<string, Workstream | undefined> }>();
   for (const { config, workstreams } of projects) {

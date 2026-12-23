@@ -68,7 +68,7 @@ test("sessions that need the user come first across projects, longest wait first
 test("a workstream without a lead session says why", async (t) => {
   const project = await makeProject(tempDir(t), ["crashed", "failed", "starting", "stopped"]);
   const { root } = project.config;
-  const window = { id: "@1", session: "s", root };
+  const window = { manager: "tmux" as const, id: "@1", session: "s", root };
   const model = buildDashboard(
     [project],
     [makeCard({ root, workstream: "crashed", status: "exited", activity: "Fix it" })],

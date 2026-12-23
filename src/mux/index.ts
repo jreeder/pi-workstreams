@@ -1,0 +1,45 @@
+import { loadSessionManager } from "../core/config.ts";
+import { herdr } from "./herdr.ts";
+import { findHost } from "./host.ts";
+import { tmux } from "./tmux.ts";
+import type { ManagedWindow, SessionManager, SessionManagerKind, Target } from "./types.ts";
+
+export type { ManagedWindow, SessionManager, SessionManagerKind, Target } from "./types.ts";
+
+const MANAGERS: Record<SessionManagerKind, SessionManager> = { tmux, herdr };
+
+export function managerOf(target: Target): SessionManager {
+  return MANAGERS[target.manager];
+}
+
+/** Where new windows open: the user's choice, or what this process runs in, or else tmux. */
+export function selectManager(): SessionManager {
+  return MANAGERS[loadSessionManager() ?? findHost().manager ?? "tmux"];
+}
+
+/** Windows opened for workstreams, in every session manager. */
+export function listWorkstreamWindows(): ManagedWindow[] {
+  return Object.values(MANAGERS).flatMap((manager) => manager.listWindows());
+}
+
+export function describePlace(target: Target): string {
+  return `${target.manager === "tmux" ? "tmux session" : "herdr workspace"} ${target.session}`;
+}
+
+/** The pane a process runs in, or undefined outside a session manager. */
+export function findPaneOfProcess(pid: number): Target | undefined {
+  const { manager, pids } = findHost(pid);
+  return manager && MANAGERS[manager].findPane(pids);
+}
+
+/** Shows the target without taking over this terminal. False if this process runs somewhere else. */
+export function switchToWindow(target: Target): boolean {
+  if (findHost().manager !== target.manager) return false;
+  managerOf(target).switchTo(target);
+  return true;
+}
+
+/** Shows the target, in this terminal if needed. It then returns when the user detaches. */
+export function attachWindow(target: Target): void {
+  if (!switchToWindow(target)) managerOf(target).attach(target);
+}
