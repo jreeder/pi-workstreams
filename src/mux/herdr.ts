@@ -21,13 +21,7 @@ interface Label {
 const TOKEN_LENGTH = 80; // herdr cuts longer values off
 const METADATA_SOURCE = "pi-workstreams";
 
-class HerdrError extends Error {
-  readonly code: string;
-  constructor(code: string, message: string) {
-    super(`herdr: ${message}`);
-    this.code = code;
-  }
-}
+class HerdrError extends Error {}
 
 /** herdr is often not on PATH when it was installed as an app, but its panes know where it is. */
 function binary(): string {
@@ -39,36 +33,42 @@ function run(args: string[]): string {
   const res = spawnSync(binary(), args, { encoding: "utf8" });
   if (res.error) {
     if ((res.error as NodeJS.ErrnoException).code === "ENOENT") {
-      throw new HerdrError("not_installed", "not installed or not on PATH.");
+      throw new HerdrError("herdr is not installed or not on PATH.");
     }
     throw res.error;
   }
   if (res.status === 0) return res.stdout;
   const output = `${res.stdout}${res.stderr}`.trim();
-  let error: { code?: string; message?: string } | undefined;
+  let message: string | undefined;
   try {
-    error = JSON.parse(output).error;
+    message = JSON.parse(output).error?.message;
   } catch {
     // Not every error is JSON
   }
-  throw new HerdrError(error?.code ?? "unknown", error?.message ?? output);
+  throw new HerdrError(`herdr: ${message ?? output}`);
 }
 
 function query<T>(args: string[]): T {
   return JSON.parse(run(args)).result as T;
 }
 
+/** Empty if herdr can't answer, so that a stopped or outdated herdr doesn't get in the way of the others. */
 function listPanes(): Pane[] {
   try {
     return query<{ panes: Pane[] }>(["pane", "list"]).panes;
   } catch (err) {
-    if (err instanceof HerdrError && ["not_installed", "server_not_running"].includes(err.code)) return [];
+    if (err instanceof HerdrError) return [];
     throw err;
   }
 }
 
 function workspaceLabel(id: string): string {
-  return query<{ workspace: { label: string } }>(["workspace", "get", id]).workspace.label;
+  try {
+    return query<{ workspace: { label: string } }>(["workspace", "get", id]).workspace.label;
+  } catch (err) {
+    if (err instanceof HerdrError) return id; // It was just closed
+    throw err;
+  }
 }
 
 function encodeLabel(label: Label): string[] {
