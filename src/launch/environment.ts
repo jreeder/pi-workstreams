@@ -11,7 +11,15 @@ const PER_TERMINAL = [
   /^(WINDOWID|VTE_VERSION|SHLVL|PWD|OLDPWD|_)$/,
   /^PI_(SESSION_ID|SESSION_FILE|PROVIDER|MODEL|REASONING_LEVEL)$/,
   /^PI_SIDE_/,
+  /^PI_WS_STARTED_BY_AGENT$/,
 ];
+
+const STARTED_BY_AGENT = "PI_WS_STARTED_BY_AGENT";
+
+/** Whether an agent, and not the user, started this session. */
+export function wasStartedByAgent(): boolean {
+  return process.env[STARTED_BY_AGENT] === "1";
+}
 
 /** Set by tmux for the new window, so the script must not clear them. */
 const KEPT_FROM_TMUX = "TMUX|TMUX_PANE|TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION";
@@ -40,22 +48,24 @@ export interface LaunchScript {
  * what direnv loaded. A tmux server otherwise gives new windows the environment
  * it was started with, possibly another project's. The values go through a
  * private file because command-line arguments are visible to other users.
+ * `argv` is in the file too, because tmux limits the length of a command.
  */
-export function createLaunchScript(argv: string[], env: NodeJS.ProcessEnv = process.env): LaunchScript {
+export function createLaunchScript(argv: string[], options: { startedByAgent?: boolean } = {}): LaunchScript {
   const dir = join(homedir(), ".pi", "ws", "launch");
   const path = join(dir, `${randomUUID()}.sh`);
+  const env = { ...inheritableEnv(process.env), ...(options.startedByAgent ? { [STARTED_BY_AGENT]: "1" } : {}) };
   const script = [
     'rm -f -- "$0"',
     "for name in $(env | sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p'); do",
     `  case $name in ${KEPT_FROM_TMUX}) ;; *) unset "$name" ;; esac`,
     "done",
-    ...Object.entries(inheritableEnv(env)).map(([name, value]) => `export ${name}=${shellQuote(value)}`),
-    'exec "$@"',
+    ...Object.entries(env).map(([name, value]) => `export ${name}=${shellQuote(value)}`),
+    `exec ${argv.map(shellQuote).join(" ")}`,
     "",
   ].join("\n");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   writeFileSync(path, script, { encoding: "utf8", mode: 0o600 });
-  return { argv: ["/bin/sh", path, ...argv], discard: () => rmSync(path, { force: true }) };
+  return { argv: ["/bin/sh", path], discard: () => rmSync(path, { force: true }) };
 }
 
 function findEnvrc(folder: string): string | undefined {

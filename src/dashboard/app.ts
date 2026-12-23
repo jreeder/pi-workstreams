@@ -25,7 +25,7 @@ class Dashboard {
   private model: DashboardModel = { waiting: [], projects: [] };
   private selectedKey: string | undefined;
   private message = "";
-  /** The first prompt being typed for a session that is about to start. */
+  /** The task being typed for a session that is about to start. */
   private startInput: { row: DashboardRow; text: string } | undefined;
   private timer: NodeJS.Timeout | undefined;
   private finish: () => void = () => {};
@@ -93,7 +93,7 @@ class Dashboard {
 
   private renderFooter(): string {
     if (!this.startInput) return this.message || HELP;
-    const label = `First prompt for ${plainText(this.startInput.row.slug)} (optional, Esc cancels): `;
+    const label = `Task for ${plainText(this.startInput.row.slug)} (optional, Esc cancels): `;
     // Keep the end of a long prompt in view, because that is where the user types.
     const room = Math.max(1, process.stdout.columns - label.length - 1);
     return `${label}${[...this.startInput.text].slice(-room).join("")}█`;
@@ -167,13 +167,13 @@ class Dashboard {
     }
   }
 
-  private async start(row: DashboardRow, prompt: string | undefined): Promise<void> {
+  private async start(row: DashboardRow, task: string | undefined): Promise<void> {
     this.message = `Starting ${row.slug}…`;
     try {
       // The dashboard's own environment can belong to another project.
       this.message = await startInBackground({
         slug: row.slug,
-        prompt,
+        task,
         cwd: row.projectDir,
         loadFolderEnvironment: true,
       });

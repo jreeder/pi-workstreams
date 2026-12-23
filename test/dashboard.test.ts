@@ -154,7 +154,7 @@ test("from the dashboard, a session starts with its own project's environment", 
 
   await waitFor("both projects", () => /~\/here[^]*alpha[^]*~\/there[^]*beta/.test(screen()));
   type("Down", "o");
-  await waitFor("the prompt input", () => screen().includes("First prompt for beta"));
+  await waitFor("the prompt input", () => screen().includes("Task for beta"));
   type("-l", "Do it");
   await waitFor("the typed prompt", () => screen().includes("Do it"));
   type("Enter");

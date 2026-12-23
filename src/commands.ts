@@ -23,7 +23,7 @@ import { startFromPi } from "./ui/start.ts";
 
 const SUBCOMMANDS: Array<{ value: string; description: string }> = [
   { value: "use", description: "Bind session to a workstream slug" },
-  { value: "start", description: "Open a workstream in its own Pi session in tmux: start <slug> [prompt]" },
+  { value: "start", description: "Open a workstream in its own Pi session in tmux: start <slug> [task]" },
   { value: "off", description: "Detach session from active workstream" },
   { value: "new", description: "Create a new canonical workstream (supports --from <ISSUE>)" },
   { value: "root", description: "Set the workstreams root folder (saves to .pi/workstreams.json)" },
@@ -170,12 +170,12 @@ export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSe
         }
 
         case "start": {
-          const [slug = "", ...prompt] = rest.split(" ");
+          const [slug = "", ...task] = rest.split(" ");
           if (!slug) {
-            ctx.ui.notify("Usage: /ws start <slug> [prompt]", "warning");
+            ctx.ui.notify("Usage: /ws start <slug> [task]", "warning");
             return;
           }
-          await startFromPi(ctx, slug, prompt.join(" ").trim() || undefined);
+          await startFromPi(pi, store, ctx, slug, task.join(" ").trim() || undefined);
           return;
         }
 

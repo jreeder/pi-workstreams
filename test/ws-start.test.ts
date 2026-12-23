@@ -4,16 +4,50 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { buildDefaultConfigForRoot, loadLaunchCommand } from "../src/core/config.ts";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { createEventBus } from "@earendil-works/pi-coding-agent";
+import { buildDefaultConfigForRoot, loadLaunchCommand, loadStartPrompt } from "../src/core/config.ts";
 import { createWorkstream } from "../src/core/schema/writer.ts";
 import { StatusCardStore } from "../src/core/status/cards.ts";
+import { WorkstreamSessionStore } from "../src/state/session.ts";
+import { registerWorkstreamTool } from "../src/tools.ts";
 
 const cli = new URL("../src/cli/main.ts", import.meta.url).pathname;
 const cardsModule = new URL("../src/core/status/cards.ts", import.meta.url).href;
 const skip = spawnSync("tmux", ["-V"]).error ? "tmux is not installed" : false;
 
+/** The agent's `workstream` tool in a session that runs inside this process, with `env` as its environment. */
+function agentSession(t: TestContext, env: NodeJS.ProcessEnv, workspace: string, root: string) {
+  const original = { ...process.env };
+  const setEnv = (next: NodeJS.ProcessEnv) => {
+    for (const name of Object.keys(process.env)) if (!(name in next)) delete process.env[name];
+    Object.assign(process.env, next);
+  };
+  setEnv(env);
+  const store = new WorkstreamSessionStore();
+  store.setConfig(buildDefaultConfigForRoot(root, workspace));
+  store.setSessionContext({
+    cwd: workspace,
+    sessionManager: { getSessionId: () => "parent" },
+  } as unknown as ExtensionContext);
+  t.after(() => {
+    store.dispose();
+    setEnv(original);
+  });
+  let execute: any;
+  const pi = {
+    events: createEventBus(),
+    appendEntry: () => {},
+    registerTool: (tool: any) => void (execute = tool.execute),
+  } as unknown as ExtensionAPI;
+  registerWorkstreamTool(pi, store);
+  const call = async (params: Record<string, unknown>): Promise<string> =>
+    (await execute("call", params, undefined, undefined, { cwd: workspace, hasUI: false })).content[0].text;
+  return { call, bound: () => store.getSnapshot().boundSlug };
+}
+
 /** A workspace with a private tmux server and a stand-in for Pi that records how it was started. */
-async function setup(t: TestContext, launch: string[] = []) {
+async function setup(t: TestContext, launch: string[] = [], settings: Record<string, unknown> = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "ws-start-")));
   const workspace = join(dir, "my.space");
   const root = join(workspace, "workstreams");
@@ -37,7 +71,7 @@ async function setup(t: TestContext, launch: string[] = []) {
   );
   writeFileSync(
     join(agentDir, "settings.json"),
-    JSON.stringify({ workstreams: { launchCommand: [process.execPath, fakePi, ...launch] } }),
+    JSON.stringify({ workstreams: { launchCommand: [process.execPath, fakePi, ...launch], ...settings } }),
   );
 
   const { TMUX: _tmux, TMUX_PANE: _pane, ...baseEnv } = process.env;
@@ -63,6 +97,7 @@ async function setup(t: TestContext, launch: string[] = []) {
     workspace,
     root,
     statusDir,
+    env,
     tmux,
     launchDir: join(dir, ".pi", "ws", "launch"),
     ws: (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { encoding: "utf8", cwd: workspace, env }),
@@ -89,8 +124,52 @@ test("ws start runs Pi in tmux with the prompt intact, and does not start it twi
   assert.match(second.stdout, /already running/);
   const third = ws("start", "alpha", "another prompt");
   assert.equal(third.status, 1);
-  assert.match(third.stderr, /prompt was not sent/);
+  assert.match(third.stderr, /task was not sent/);
   assert.deepEqual(windows().filter((w) => !w.startsWith("other/")), ["my_space/alpha"]);
+});
+
+test("the start prompt wraps the task, however long, and picks up the workstream without one", { skip }, async (t) => {
+  const { ws, started, tmux } = await setup(t, [], { startPrompt: '/orchestrator "{{task}}"' });
+  const task = `Fix "it"\n${"x".repeat(50_000)} $& {{task}}`;
+  const first = ws("start", "alpha", task);
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(started().args.at(-1), `/orchestrator "${task.replaceAll('"', '\\"')}"`);
+
+  tmux("kill-session", "-t", "my_space");
+  ws("start", "alpha");
+  assert.match(started().args.at(-1)!, /^\/orchestrator "Pick up workstream alpha /);
+  tmux("kill-session", "-t", "my_space");
+  ws("start", "alpha", "/other do it");
+  assert.equal(started().args.at(-1), "/other do it");
+});
+
+test("an agent can create a workstream and hand it to a new session", { skip }, async (t) => {
+  const { env, workspace, root, started, windows } = await setup(t);
+  const { call, bound } = agentSession(t, env, workspace, root);
+
+  await call({ action: "create", slug: "beta", bind: false });
+  assert.equal(bound(), null);
+  assert.match(await call({ action: "start", slug: "beta", text: "Do it" }), /^Started 'beta' in tmux session my_space\.$/);
+  assert.equal(started().args.at(-1), "Do it");
+  assert.ok(windows().includes("my_space/beta"));
+
+  process.env.PI_WS_STARTED_BY_AGENT = started().env.PI_WS_STARTED_BY_AGENT;
+  await assert.rejects(call({ action: "start", slug: "alpha" }), /started by an agent/);
+});
+
+test("a session lets go of the workstream it hands over, but not if the start fails", { skip }, async (t) => {
+  const { env, workspace, root, started } = await setup(t);
+  const { call, bound } = agentSession(t, env, workspace, root);
+  await call({ action: "select", slug: "alpha" });
+  assert.match(await call({ action: "start", slug: "alpha" }), /Started 'alpha'.*no longer bound/);
+  assert.equal(bound(), null);
+  assert.match(started().args.at(-1)!, /^Pick up workstream alpha /);
+
+  await call({ action: "create", slug: "beta" });
+  assert.equal(bound(), "beta");
+  writeFileSync(join(env.PI_CODING_AGENT_DIR, "settings.json"), JSON.stringify({ workstreams: { launchCommand: ["false"] } }));
+  await assert.rejects(call({ action: "start", slug: "beta" }), /Pi exited while starting 'beta'/);
+  assert.equal(bound(), "beta");
 });
 
 test("a new session gets the caller's environment, not the tmux server's or the caller's terminal", { skip }, async (t) => {
@@ -174,6 +253,17 @@ test("the launch command defaults to pi and rejects anything but a list of strin
     assert.deepEqual(loadLaunchCommand(agentDir), ["pi"]);
     writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ workstreams: { launchCommand: "direnv exec . pi" } }));
     assert.throws(() => loadLaunchCommand(agentDir), /array of strings/);
+  } finally {
+    rmSync(agentDir, { recursive: true, force: true });
+  }
+});
+
+test("a start prompt without a place for the task is rejected", () => {
+  const agentDir = mkdtempSync(join(tmpdir(), "ws-prompt-"));
+  try {
+    assert.equal(loadStartPrompt(agentDir), undefined);
+    writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ workstreams: { startPrompt: "/orchestrator" } }));
+    assert.throws(() => loadStartPrompt(agentDir), /\{\{task\}\}/);
   } finally {
     rmSync(agentDir, { recursive: true, force: true });
   }

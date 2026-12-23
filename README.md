@@ -83,7 +83,7 @@ Project-specific template overrides can be placed in `.pi/workstreams/templates/
 | :--- | :--- |
 | `/ws` or `Ctrl+Shift+W` | Open interactive Workstreams dashboard overlay |
 | `Alt+Shift+W` (or click widget heading) | Toggle `belowEditor` progress bar expanded/collapsed |
-| `/ws start <slug> [prompt]` / `o` in `/ws` | Open a workstream in its own Pi session in tmux |
+| `/ws start <slug> [task]` / `o` in `/ws` | Open a workstream in its own Pi session in tmux |
 | `/ws use [slug]` / `/ws off` | Bind or detach the current session |
 | `/ws root [path]` / `R` in `/ws` | Set or switch the workstreams root folder (saves to `.pi/workstreams.json`) |
 | `/ws new <slug> [--from <ISSUE>]` | Scaffold a canonical workstream (optionally seeded from an issue) |
@@ -102,9 +102,10 @@ Project-specific template overrides can be placed in `.pi/workstreams/templates/
 
 Each workstream can run in its own Pi session, in a tmux window. Start one in any of these ways:
 
-- In `/ws`, select a workstream and press `o`. You can give it a first prompt.
-- `/ws start <slug> [prompt]`
-- `ws start <slug> [prompt]` in a shell. It then takes you to the window, or leaves it in the background with `-d`.
+- In `/ws`, select a workstream and press `o`. You can give it a task.
+- `/ws start <slug> [task]`
+- Ask the agent, for example "create a workstream for this and start a new session on it". It creates the workstream without binding your session, writes its docs, and starts the new session with the task. An agent-started session can't start others itself, but you can still use `/ws start` there.
+- `ws start <slug> [task]` in a shell. It then takes you to the window, or leaves it in the background with `-d`.
 
 This needs tmux 3.2 or later. The `ws` shell command also needs Node 22 or later, and is set up from a checkout with `npm install && npm run build && npm link`. Repeat the build after updating.
 
@@ -114,7 +115,22 @@ This needs tmux 3.2 or later. The `ws` shell command also needs Node 22 or later
 
 **No duplicates:** each workstream has one Pi session. If it already has a window, `ws start` goes to it and the `/ws` commands tell you where it is. A workstream that is open in a Pi session elsewhere is refused.
 
-To start Pi with other arguments, set the command in `~/.pi/agent/settings.json`. It is ignored in project settings, so a cloned repo can't choose what runs:
+**Handover:** if your current session is bound to the workstream you start, it lets go so the new session can take over. If the start fails, it is bound again.
+
+**First prompt:** set `startPrompt` in `~/.pi/agent/settings.json` to wrap every task in your own prompt, such as a Pi prompt template named `orchestrator`:
+
+```json
+{ "workstreams": { "startPrompt": "/orchestrator \"{{task}}\"" } }
+```
+
+- `{{task}}` is replaced by the task. The quotes make it one argument, so line breaks and quotes in it survive.
+- The template must use `$1`, `$@` or `$ARGUMENTS`. Pi drops arguments that a template doesn't use.
+- Without a task, the session is told to pick up the workstream and start on its next open task.
+- A task that starts with `/` is sent as it is, so you can use another template for one session.
+
+Without `startPrompt`, the task is the first prompt, and a session you start without a task waits for you.
+
+To start Pi with other arguments, set the command in `~/.pi/agent/settings.json`. Like `startPrompt`, it is ignored in project settings, so a cloned repo can't choose what runs:
 
 ```json
 { "workstreams": { "launchCommand": ["pi", "--model", "my-model"] } }
@@ -128,7 +144,7 @@ Run `ws` in a terminal to see the workstreams and Pi sessions of every project o
 | :--- | :--- |
 | `↑`/`↓` or `k`/`j` | Select |
 | `Enter` | Go to the session's tmux pane. Outside tmux, detaching brings you back to the dashboard |
-| `o` | Start a session for the workstream, with an optional first prompt |
+| `o` | Start a session for the workstream, with an optional task |
 | `q` | Quit |
 
 - `Enter` also finds sessions you started yourself, as long as they run in tmux.
