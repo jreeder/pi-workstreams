@@ -19,6 +19,7 @@
 
 ### Added
 
+- Workstreams can be started in their own Pi session, in a window of the project's tmux session: `o` in `/ws`, `/ws start <slug> [prompt]`, or the new `ws start` shell command. The session inherits the environment of the one that started it, including direnv variables. `workstreams.launchCommand` in `~/.pi/agent/settings.json` sets how Pi is started.
 - Auto-discovery of top-level `workstreams/` folders (both standard `active/`/`completed/` and flat `<root>/<slug>/` layouts), configurable `workstreams.root` in `settings.json`, `/ws root [path]`, and `R` in the `/ws` overlay.
 
 - Cross-session presence registry (`~/.pi/agent/workstream-presence.json`) with PID + heartbeat staleness pruning and read-only `pi-side-agents` augmentation (`.pi/side-agents/registry.json`), surfaced in the `/ws` overlay list & detail pane, `belowEditor` widget, `/ws who`, and `workstream` `list`/`inspect`.

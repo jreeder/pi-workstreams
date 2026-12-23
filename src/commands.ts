@@ -19,9 +19,11 @@ import type { WorkstreamSessionStore } from "./state/session.ts";
 import { draftStatusComment, type TrackerRuntime } from "./core/trackers/types.ts";
 import { userDialogs } from "./ui/dialogs.ts";
 import { openWorkstreamDashboard } from "./ui/overlay.ts";
+import { startFromPi } from "./ui/start.ts";
 
 const SUBCOMMANDS: Array<{ value: string; description: string }> = [
   { value: "use", description: "Bind session to a workstream slug" },
+  { value: "start", description: "Open a workstream in its own Pi session in tmux: start <slug> [prompt]" },
   { value: "off", description: "Detach session from active workstream" },
   { value: "new", description: "Create a new canonical workstream (supports --from <ISSUE>)" },
   { value: "root", description: "Set the workstreams root folder (saves to .pi/workstreams.json)" },
@@ -70,7 +72,7 @@ function sendOrQueueAgentPrompt(pi: ExtensionAPI, ctx: ExtensionCommandContext, 
 
 export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSessionStore): void {
   pi.registerCommand("ws", {
-    description: "Workstream dashboard & commands (/ws [use|off|new|root|init|log|sync|lint|migrate|handoff|archive|link|pull|reconcile|publish|issue|who])",
+    description: "Workstream dashboard & commands (/ws [use|start|off|new|root|init|log|sync|lint|migrate|handoff|archive|link|pull|reconcile|publish|issue|who])",
     getArgumentCompletions(argumentPrefix: string): AutocompleteItem[] | null {
       const parts = argumentPrefix.split(/\s+/);
       const snap = store.getSnapshot();
@@ -85,6 +87,7 @@ export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSe
       const sub = (parts[0] ?? "").toLowerCase();
       if (
         sub === "use" ||
+        sub === "start" ||
         sub === "archive" ||
         sub === "migrate" ||
         sub === "lint" ||
@@ -93,7 +96,7 @@ export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSe
       ) {
         const slugPrefix = (parts[1] ?? "").toLowerCase();
         const candidates = snap.workstreams.filter((w) =>
-          sub === "archive" ? w.dirState === "active" : true,
+          sub === "archive" || sub === "start" ? w.dirState === "active" : true,
         );
         return candidates
           .filter((w) => w.slug.toLowerCase().startsWith(slugPrefix))
@@ -163,6 +166,16 @@ export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSe
             `Initialized workstreams root at ${saved.config.root} (saved in ${saved.configPath})`,
             "info",
           );
+          return;
+        }
+
+        case "start": {
+          const [slug = "", ...prompt] = rest.split(" ");
+          if (!slug) {
+            ctx.ui.notify("Usage: /ws start <slug> [prompt]", "warning");
+            return;
+          }
+          await startFromPi(ctx, slug, prompt.join(" ").trim() || undefined);
           return;
         }
 
@@ -610,7 +623,7 @@ export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSe
             return;
           }
           ctx.ui.notify(
-            `Unknown /ws subcommand '${sub}'. Run /ws to open the dashboard, or /ws use|off|new|log|sync|lint|migrate|handoff|archive|link|pull|publish|issue.`,
+            `Unknown /ws subcommand '${sub}'. Run /ws to open the dashboard, or /ws use|start|off|new|log|sync|lint|migrate|handoff|archive|link|pull|publish|issue.`,
             "warning",
           );
         }

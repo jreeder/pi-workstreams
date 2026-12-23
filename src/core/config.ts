@@ -43,6 +43,7 @@ interface RawWorkstreamsSettingsBlock {
   };
   widgetPlacement?: unknown;
   autoInjectContext?: unknown;
+  launchCommand?: unknown;
 }
 
 export interface RawProjectConfigFile {
@@ -227,6 +228,19 @@ export function loadWorkstreamUserSettings(options: {
   }
 
   return resolved;
+}
+
+/**
+ * The command `ws start` runs Pi with, such as `["direnv", "exec", ".", "pi"]`.
+ * Read only from the user's own settings: a cloned repo must not choose what runs.
+ */
+export function loadLaunchCommand(agentDir: string = getAgentConfigDir()): string[] {
+  const command = extractSettingsBlock(join(agentDir, "settings.json"))?.launchCommand;
+  if (command === undefined) return ["pi"];
+  if (Array.isArray(command) && command.length > 0 && command.every((part) => typeof part === "string")) {
+    return command;
+  }
+  throw new Error('"workstreams.launchCommand" in settings.json must be a non-empty array of strings.');
 }
 
 function expandTilde(p: string): string {

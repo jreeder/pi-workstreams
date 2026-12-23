@@ -83,6 +83,7 @@ Project-specific template overrides can be placed in `.pi/workstreams/templates/
 | :--- | :--- |
 | `/ws` or `Ctrl+Shift+W` | Open interactive Workstreams dashboard overlay |
 | `Alt+Shift+W` (or click widget heading) | Toggle `belowEditor` progress bar expanded/collapsed |
+| `/ws start <slug> [prompt]` / `o` in `/ws` | Open a workstream in its own Pi session in tmux |
 | `/ws use [slug]` / `/ws off` | Bind or detach the current session |
 | `/ws root [path]` / `R` in `/ws` | Set or switch the workstreams root folder (saves to `.pi/workstreams.json`) |
 | `/ws new <slug> [--from <ISSUE>]` | Scaffold a canonical workstream (optionally seeded from an issue) |
@@ -96,6 +97,28 @@ Project-specific template overrides can be placed in `.pi/workstreams/templates/
 | `/ws pull` / `/ws reconcile` / `/ws publish` / `/ws issue` | Pull remote status & drift, reconcile remote-Done tasks & Epic children into `plan.md`, post a reviewed status comment, or spawn a linked follow-up issue |
 | `/ws who` | Show active Pi sessions and `pi-side-agents` currently bound to workstreams |
 | `pi --workstream <slug>` | Bind a workstream on startup |
+
+## Starting Workstreams
+
+Each workstream can run in its own Pi session, in a tmux window. Start one in any of these ways:
+
+- In `/ws`, select a workstream and press `o`. You can give it a first prompt.
+- `/ws start <slug> [prompt]`
+- `ws start <slug> [prompt]` in a shell. It then takes you to the window, or leaves it in the background with `-d`.
+
+This needs tmux 3.2 or later. The `ws` shell command also needs Node 22 or later, and is set up from a checkout with `npm install && npm run build && npm link`. Repeat the build after updating.
+
+**Where the window opens:** in the tmux session you are in. Outside tmux, it opens in the session that was started in the current folder, or in a new one named after the folder.
+
+**Environment:** the new session gets the environment of the session or shell that started it, including variables loaded by direnv. It does not get tmux's own copy, which can be from another project. Changes to `.envrc` reach it after a restart.
+
+**One session per workstream:** if the workstream already has a window, `ws start` goes to it and the `/ws` commands tell you where it is. A workstream that is open in a Pi session elsewhere is refused.
+
+To start Pi with other arguments, set the command in `~/.pi/agent/settings.json`. It is ignored in project settings, so a cloned repo can't choose what runs:
+
+```json
+{ "workstreams": { "launchCommand": ["pi", "--model", "my-model"] } }
+```
 
 ## Status Cards
 
@@ -121,4 +144,5 @@ The path does not follow `PI_CODING_AGENT_DIR`, so sessions with different agent
 ```bash
 npm run check
 npm test
+npm run build   # compiles the ws command to dist/
 ```
