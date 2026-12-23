@@ -3,11 +3,12 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import type { SessionManagerKind } from "../mux/types.ts";
 
 /** Describes the terminal or session a process runs in, so it is wrong in any other. */
 const PER_TERMINAL = [
   /^(TMUX|TMUX_PANE|TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION|TERM_SESSION_ID|OSC7577_TOKEN)$/,
-  /^(HERDR|KITTY|WEZTERM|ITERM|GHOSTTY|ALACRITTY)_/,
+  /^(HERDR|REX|KITTY|WEZTERM|ITERM|GHOSTTY|ALACRITTY)_/,
   /^(WINDOWID|VTE_VERSION|SHLVL|PWD|OLDPWD|_)$/,
   /^PI_(SESSION_ID|SESSION_FILE|PROVIDER|MODEL|REASONING_LEVEL)$/,
   /^PI_SIDE_/,
@@ -21,8 +22,11 @@ export function wasStartedByAgent(): boolean {
   return process.env[STARTED_BY_AGENT] === "1";
 }
 
-/** Set by tmux for the new window, so the script must not clear them. */
-const KEPT_FROM_TMUX = "TMUX|TMUX_PANE|TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION";
+/** Set by the session manager for the new window, so the script must not clear them. */
+const KEPT_FROM_WINDOW: Record<SessionManagerKind, string> = {
+  tmux: "TMUX|TMUX_PANE|TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION",
+  herdr: "HERDR_*|TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION",
+};
 
 function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
@@ -38,26 +42,29 @@ export function inheritableEnv(env: NodeJS.ProcessEnv): Record<string, string> {
 }
 
 export interface LaunchScript {
-  argv: string[];
+  path: string;
   /** Deletes the script. It deletes itself when it runs, so this is for launches that fail. */
   discard(): void;
 }
 
 /**
  * Wraps `argv` so that it runs with this process's environment, which includes
- * what direnv loaded. A tmux server otherwise gives new windows the environment
+ * what direnv loaded. A session manager otherwise gives new windows the environment
  * it was started with, possibly another project's. The values go through a
  * private file because command-line arguments are visible to other users.
- * `argv` is in the file too, because tmux limits the length of a command.
+ * `argv` is in the file too, because session managers limit the length of a command.
  */
-export function createLaunchScript(argv: string[], options: { startedByAgent?: boolean } = {}): LaunchScript {
+export function createLaunchScript(
+  argv: string[],
+  options: { manager: SessionManagerKind; startedByAgent?: boolean },
+): LaunchScript {
   const dir = join(homedir(), ".pi", "ws", "launch");
   const path = join(dir, `${randomUUID()}.sh`);
   const env = { ...inheritableEnv(process.env), ...(options.startedByAgent ? { [STARTED_BY_AGENT]: "1" } : {}) };
   const script = [
     'rm -f -- "$0"',
     "for name in $(env | sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p'); do",
-    `  case $name in ${KEPT_FROM_TMUX}) ;; *) unset "$name" ;; esac`,
+    `  case $name in ${KEPT_FROM_WINDOW[options.manager]}) ;; *) unset "$name" ;; esac`,
     "done",
     ...Object.entries(env).map(([name, value]) => `export ${name}=${shellQuote(value)}`),
     `exec ${argv.map(shellQuote).join(" ")}`,
@@ -65,7 +72,7 @@ export function createLaunchScript(argv: string[], options: { startedByAgent?: b
   ].join("\n");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   writeFileSync(path, script, { encoding: "utf8", mode: 0o600 });
-  return { argv: ["/bin/sh", path], discard: () => rmSync(path, { force: true }) };
+  return { path, discard: () => rmSync(path, { force: true }) };
 }
 
 function findEnvrc(folder: string): string | undefined {

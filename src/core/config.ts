@@ -46,6 +46,7 @@ interface RawWorkstreamsSettingsBlock {
   launchCommand?: unknown;
   startPrompt?: unknown;
   linkWs?: unknown;
+  sessionManager?: unknown;
 }
 
 export interface RawProjectConfigFile {
@@ -255,6 +256,14 @@ export function loadStartPrompt(agentDir: string = getAgentConfigDir()): string 
   if (prompt === undefined) return undefined;
   if (typeof prompt === "string" && prompt.includes("{{task}}")) return prompt;
   throw new Error('"workstreams.startPrompt" in settings.json must be a string that contains {{task}}.');
+}
+
+/** Where new sessions open. Undefined means the session manager that the caller runs in. */
+export function loadSessionManager(agentDir: string = getAgentConfigDir()): "tmux" | "herdr" | undefined {
+  const manager = extractSettingsBlock(join(agentDir, "settings.json"))?.sessionManager ?? "auto";
+  if (manager === "auto") return undefined;
+  if (manager === "tmux" || manager === "herdr") return manager;
+  throw new Error('"workstreams.sessionManager" in settings.json must be "auto", "tmux" or "herdr".');
 }
 
 /** Whether to put the `ws` shell command on PATH. Read only from the user's own settings. */

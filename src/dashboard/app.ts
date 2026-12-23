@@ -2,7 +2,7 @@ import { listProjects } from "../core/projects.ts";
 import { listWorkstreams } from "../core/schema/parser.ts";
 import { StatusCardStore } from "../core/status/cards.ts";
 import { startInBackground } from "../launch/start.ts";
-import { attachWindow, findPaneOfProcess, listWorkstreamWindows, switchToWindow, type TmuxTarget } from "../mux/tmux.ts";
+import { attachWindow, findPaneOfProcess, listWorkstreamWindows, switchToWindow, type Target } from "../mux/index.ts";
 import { buildDashboard, selectableRows, type DashboardModel, type DashboardRow, type ProjectWorkstreams } from "./model.ts";
 import { plainText, renderDashboard } from "./view.ts";
 
@@ -151,13 +151,13 @@ class Dashboard {
       const target = row.window ?? (row.pid === undefined ? undefined : findPaneOfProcess(row.pid));
       if (target) this.show(target);
       else if (row.pid === undefined) this.message = `${row.slug} has no session. Press o to start one.`;
-      else this.message = `${row.slug} runs outside tmux (pid ${row.pid}), so it can't be shown from here.`;
+      else this.message = `${row.slug} runs outside tmux and herdr (pid ${row.pid}), so it can't be shown from here.`;
     } catch (err) {
       this.message = errorText(err);
     }
   }
 
-  private show(target: TmuxTarget): void {
+  private show(target: Target): void {
     if (switchToWindow(target)) return;
     this.leave();
     try {
