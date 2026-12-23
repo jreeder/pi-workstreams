@@ -17,6 +17,7 @@ import {
 import { formatPresenceLabel } from "./state/presence.ts";
 import type { WorkstreamSessionStore } from "./state/session.ts";
 import { draftStatusComment, type TrackerRuntime } from "./trackers/types.ts";
+import { userDialogs } from "./ui/dialogs.ts";
 import { openWorkstreamDashboard } from "./ui/overlay.ts";
 
 const SUBCOMMANDS: Array<{ value: string; description: string }> = [
@@ -106,6 +107,7 @@ export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSe
     },
 
     async handler(rawArgs: string, ctx: ExtensionCommandContext): Promise<void> {
+      const dialogs = userDialogs(pi, ctx.ui);
       const trimmed = rawArgs.trim();
       if (store.getSnapshot().config) {
         store.refreshFromDisk(false);
@@ -127,7 +129,7 @@ export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSe
           let rootInput = rest;
           if (!rootInput) {
             const currentRoot = store.getSnapshot().config?.root ?? "workstreams";
-            const entered = await ctx.ui.input(
+            const entered = await dialogs.input(
               "Workstreams root folder (relative to cwd or absolute):",
               currentRoot,
             );
@@ -136,7 +138,7 @@ export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSe
           }
           const saved = saveProjectWorkstreamsRoot(ctx.cwd, rootInput);
           if (!existsSync(saved.config.root)) {
-            const createNow = await ctx.ui.confirm(
+            const createNow = await dialogs.confirm(
               `Create '${saved.config.root}'?`,
               "Folder does not exist yet. Initialize active/, completed/, and active/README.md?",
             );
@@ -190,7 +192,7 @@ export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSe
             const labels = active.map(
               (w) => `${w.slug}  (${w.lifecycle} · ${w.progress.doneTasks}/${w.progress.totalTasks})`,
             );
-            const pick = await ctx.ui.select("Bind session to workstream:", labels);
+            const pick = await dialogs.select("Bind session to workstream:", labels);
             if (!pick) return;
             chosenSlug = pick.split(/\s+/)[0] ?? "";
           }
@@ -251,7 +253,7 @@ export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSe
 
           let slugInput = remainingArg;
           if (!slugInput) {
-            const entered = await ctx.ui.input("New workstream slug (kebab-case):", "my-feature-stream");
+            const entered = await dialogs.input("New workstream slug (kebab-case):", "my-feature-stream");
             if (!entered?.trim()) return;
             slugInput = entered.trim();
           }
@@ -260,7 +262,7 @@ export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSe
             ctx.ui.notify(`Invalid slug: ${slugInput}`, "error");
             return;
           }
-          const goal = await ctx.ui.input("Goal / scope (1 sentence, optional):", "");
+          const goal = await dialogs.input("Goal / scope (1 sentence, optional):", "");
 
           let cfg = store.getSnapshot().config;
           if (!cfg) {
@@ -289,7 +291,7 @@ export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSe
           }
           let note = rest;
           if (!note) {
-            const entered = await ctx.ui.input(`Log status entry to ${ws.slug}/status.md:`, "Headline — what changed");
+            const entered = await dialogs.input(`Log status entry to ${ws.slug}/status.md:`, "Headline — what changed");
             if (!entered?.trim()) return;
             note = entered.trim();
           }
@@ -347,7 +349,7 @@ export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSe
             ctx.ui.notify("No workstream selected to migrate.", "warning");
             return;
           }
-          const ok = await ctx.ui.confirm(
+          const ok = await dialogs.confirm(
             `Migrate '${ws.slug}' to workstream/v1?`,
             "Adds YAML frontmatter and managed Phase Overview markers while preserving existing prose.",
           );
@@ -382,7 +384,7 @@ export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSe
             ctx.ui.notify("No workstream selected to archive.", "warning");
             return;
           }
-          const ok = await ctx.ui.confirm(
+          const ok = await dialogs.confirm(
             `Archive '${ws.slug}'?`,
             `Moves active/${ws.slug} -> completed/${ws.slug} and removes it from active/README.md.`,
           );
@@ -410,7 +412,7 @@ export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSe
           }
           let issueId = rest;
           if (!issueId) {
-            const entered = await ctx.ui.input("Issue ID to link (e.g. PROJ-412 or owner/repo#42):", "");
+            const entered = await dialogs.input("Issue ID to link (e.g. PROJ-412 or owner/repo#42):", "");
             if (!entered?.trim()) return;
             issueId = entered.trim();
           }
@@ -462,7 +464,7 @@ export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSe
             return;
           }
           const draft = draftStatusComment(ws);
-          const edited = await ctx.ui.editor(`Status comment for ${targetId}:`, draft);
+          const edited = await dialogs.editor(`Status comment for ${targetId}:`, draft);
           if (!edited?.trim()) return;
 
           const adapter = store.trackers.resolveAdapter(targetId, ws.tracker);
@@ -495,7 +497,7 @@ export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSe
           }
           let title = rest;
           if (!title) {
-            const entered = await ctx.ui.input("Follow-up issue title:", "");
+            const entered = await dialogs.input("Follow-up issue title:", "");
             if (!entered?.trim()) return;
             title = entered.trim();
           }

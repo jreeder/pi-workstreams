@@ -35,6 +35,7 @@ import {
   type ToolCallResult,
   type TrackerRuntime,
 } from "./trackers/types.ts";
+import { userDialogs } from "./ui/dialogs.ts";
 import { renderWorkstreamToolCall, renderWorkstreamToolResult } from "./ui/renderers.ts";
 
 const WORKSTREAM_ACTIONS = [
@@ -337,6 +338,7 @@ export function registerWorkstreamTool(pi: ExtensionAPI, store: WorkstreamSessio
 
     async execute(_toolCallId, rawParams, signal, _onUpdate, ctx) {
       const params = normalizeToolParams(rawParams);
+      const dialogs = userDialogs(pi, ctx.ui);
       // Ensure discovery is current for ctx.cwd
       if (store.getSnapshot().config) {
         store.refreshFromDisk(false);
@@ -723,7 +725,7 @@ export function registerWorkstreamTool(pi: ExtensionAPI, store: WorkstreamSessio
         case "archive": {
           const { config, ws } = resolveTargetWorkstream(store, params.slug);
           if (ctx.hasUI) {
-            const ok = await ctx.ui.confirm(
+            const ok = await dialogs.confirm(
               `Archive workstream '${ws.slug}'?`,
               `Moves active/${ws.slug} -> completed/${ws.slug} and removes it from active/README.md.`,
             );
@@ -926,7 +928,7 @@ export function registerWorkstreamTool(pi: ExtensionAPI, store: WorkstreamSessio
             };
           }
           if (ctx.hasUI) {
-            const approved = await ctx.ui.confirm(
+            const approved = await dialogs.confirm(
               `Post status comment to ${targetIssueId}?`,
               body.slice(0, 300),
             );
@@ -960,7 +962,7 @@ export function registerWorkstreamTool(pi: ExtensionAPI, store: WorkstreamSessio
             throw new Error("`title` is required for action='create_issue'.");
           }
           if (ctx.hasUI) {
-            const ok = await ctx.ui.confirm(
+            const ok = await dialogs.confirm(
               "Create remote issue?",
               `Title: ${params.title}\nWorkstream: ${ws.slug}`,
             );
