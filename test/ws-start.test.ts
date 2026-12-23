@@ -12,7 +12,7 @@ import { StatusCardStore } from "../src/core/status/cards.ts";
 import { WorkstreamSessionStore } from "../src/state/session.ts";
 import { registerWorkstreamTool } from "../src/tools.ts";
 
-const cli = new URL("../src/cli/main.ts", import.meta.url).pathname;
+const cli = new URL("../bin/ws.js", import.meta.url).pathname;
 const cardsModule = new URL("../src/core/status/cards.ts", import.meta.url).href;
 const skip = spawnSync("tmux", ["-V"]).error ? "tmux is not installed" : false;
 
