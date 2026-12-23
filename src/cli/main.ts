@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 import { parseArgs } from "node:util";
 import { discoverWorkstreamsConfig } from "../core/config.ts";
 import { recordProject } from "../core/projects.ts";

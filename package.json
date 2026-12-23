@@ -22,9 +22,10 @@
   },
   "homepage": "https://github.com/jreeder/pi-workstreams#readme",
   "bin": {
-    "ws": "dist/cli/main.js"
+    "ws": "bin/ws.js"
   },
   "files": [
+    "bin",
     "dist",
     "src",
     "templates",

@@ -21,7 +21,7 @@
 
 - The `workstream` tool can create a workstream without binding the session (`create` with `bind: false`) and open it in a new Pi session (`start`), so an agent can hand work over. A session bound to the workstream lets go of it when another one is started.
 - `workstreams.startPrompt` in `~/.pi/agent/settings.json` wraps the task of every started session, for example in a Pi prompt template: `"/orchestrator \"{{task}}\""`.
-- `ws` without arguments opens a dashboard of the workstreams and Pi sessions of every project on the machine. Sessions that need you come first. `Enter` goes to a session's tmux pane, and `o` starts one with its own project's direnv environment.
+- `ws` without arguments opens a dashboard of the workstreams and Pi sessions of every project on the machine. Sessions that need you come first. `Enter` goes to a session's tmux pane, and `o` starts one with its own project's direnv environment. It needs no build. A package installed by Pi links `ws` into `~/.local/bin` or `~/bin` when a session starts, unless there is already a `ws` on your `PATH` or `workstreams.linkWs` is `false`.
 - Workstreams can be started in their own Pi session, in a window of the project's tmux session: `o` in `/ws`, `/ws start <slug> [task]`, or the new `ws start` shell command. The session inherits the environment of the one that started it, including direnv variables. `workstreams.launchCommand` in `~/.pi/agent/settings.json` sets how Pi is started.
 - Auto-discovery of top-level `workstreams/` folders (both standard `active/`/`completed/` and flat `<root>/<slug>/` layouts), configurable `workstreams.root` in `settings.json`, `/ws root [path]`, and `R` in the `/ws` overlay.
 

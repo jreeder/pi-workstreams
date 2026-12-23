@@ -7,6 +7,7 @@ import {
   loadWorkstreamUserSettings,
 } from "./core/config.ts";
 import { recordProject } from "./core/projects.ts";
+import { linkShellCommand } from "./launch/link.ts";
 import { setHostMutationRunner } from "./core/schema/writer.ts";
 import {
   suggestWorkstreamForWorkspace,
@@ -110,6 +111,15 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
     }
 
     refreshUi(ctx);
+
+    if (ctx.hasUI) {
+      try {
+        const link = linkShellCommand();
+        if (link) ctx.ui.notify(`Linked the ws shell command to ${link}. Run ws in a terminal to see all workstreams.`, "info");
+      } catch (err) {
+        ctx.ui.notify(`Could not link the ws shell command: ${err instanceof Error ? err.message : String(err)}`, "warning");
+      }
+    }
 
     // Resolve current git branch for presence metadata & startup workstream suggestion
     const snap = store.getSnapshot();

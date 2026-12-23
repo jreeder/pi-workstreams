@@ -24,7 +24,24 @@ pi -e ./Code/pi-extensions/pi-workstreams
 
 # Or install permanently into ~/.pi/agent/settings.json
 pi install ./Code/pi-extensions/pi-workstreams
+
+# Or install from git
+pi install https://github.com/jreeder/pi-workstreams
 ```
+
+Update a git install with `pi update --extensions`, then restart open Pi sessions.
+
+### The `ws` shell command
+
+After `pi install` from git or npm, the next Pi session links `ws` into `~/.local/bin`, or `~/bin`. The folder must exist and be on your `PATH`. A `ws` that is already on your `PATH` is left alone. To turn this off, set `"linkWs": false` under `workstreams` in `~/.pi/agent/settings.json`. If you remove the package, delete the link yourself.
+
+To link it yourself, use any folder on your `PATH`:
+
+```bash
+ln -s ~/.pi/agent/git/github.com/jreeder/pi-workstreams/bin/ws.js ~/.local/bin/ws
+```
+
+For a local checkout, link its `bin/ws.js`. The link keeps working after updates, and there is nothing to build. `ws` needs Node 22.18 or later (23.6 or later for Node 23).
 
 ## Configuration
 
@@ -107,7 +124,7 @@ Each workstream can run in its own Pi session, in a tmux window. Start one in an
 - Ask the agent, for example "create a workstream for this and start a new session on it". It creates the workstream without binding your session, writes its docs, and starts the new session with the task. An agent-started session can't start others itself, but you can still use `/ws start` there.
 - `ws start <slug> [task]` in a shell. It then takes you to the window, or leaves it in the background with `-d`.
 
-This needs tmux 3.2 or later. The `ws` shell command also needs Node 22 or later, and is set up from a checkout with `npm install && npm run build && npm link`. Repeat the build after updating.
+This needs tmux 3.2 or later. To use `ws` in a shell, [link it first](#the-ws-shell-command).
 
 **One tmux session per project folder:** each workstream is a window in its project's tmux session. That is the session that already holds the project's workstreams, or the one started in the current folder or the closest folder above it. If there is none, a new one is created and named after the folder. A session started in your home folder is used only from inside it.
 
@@ -175,5 +192,5 @@ The path does not follow `PI_CODING_AGENT_DIR`, so sessions with different agent
 ```bash
 npm run check
 npm test
-npm run build   # compiles the ws command to dist/
+npm run build   # compiles the ws command to dist/, for the npm package only
 ```

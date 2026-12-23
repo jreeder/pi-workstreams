@@ -13,7 +13,7 @@ import type { ListedStatusCard } from "../src/core/status/cards.ts";
 import { buildDashboard, type ProjectWorkstreams } from "../src/dashboard/model.ts";
 import { renderDashboard } from "../src/dashboard/view.ts";
 
-const cli = new URL("../src/cli/main.ts", import.meta.url).pathname;
+const cli = new URL("../bin/ws.js", import.meta.url).pathname;
 const cardsModule = new URL("../src/core/status/cards.ts", import.meta.url).href;
 const skip = spawnSync("tmux", ["-V"]).error ? "tmux is not installed" : false;
 const hasDirenv = !spawnSync("direnv", ["version"]).error;
