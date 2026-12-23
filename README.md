@@ -33,7 +33,7 @@ Update a git install with `pi update --extensions`, then restart open Pi session
 
 ### The `ws` shell command
 
-After `pi install` from git or npm, the next Pi session links `ws` into `~/.local/bin`, or `~/bin`. The folder must exist and be on your `PATH`. A `ws` that is already on your `PATH` is left alone. To turn this off, set `"linkWs": false` under `workstreams` in `~/.pi/agent/settings.json`.
+After `pi install` from git or npm, the next Pi session links `ws` into `~/.local/bin`, or `~/bin`. The folder must exist and be on your `PATH`. A `ws` that is already on your `PATH` is left alone. To turn this off, set `"linkWs": false` under `workstreams` in `~/.pi/agent/settings.json`. If you remove the package, delete the link yourself.
 
 To link it yourself, use any folder on your `PATH`:
 
