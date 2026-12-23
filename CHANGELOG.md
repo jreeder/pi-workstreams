@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Replaced the shared `~/.pi/agent/workstream-presence.json` with one status card per session in `~/.pi/ws/status/`, so concurrent sessions no longer overwrite each other's entries. Cards add session state (`working`, `idle`, `attention`, `error`), and `/ws` and `/ws who` show it for other sessions. The old file is no longer read and can be deleted. Restart running sessions after updating, because old and new versions don't see each other.
+- Moved config, schema, tracker, and presence code to `src/core/`, which loads without Pi.
+
 ### Fixed
 
 - Fixed `/ws` overlay `Plan` tab viewport scrolling so moving the task cursor past the bottom or top edge scrolls the viewport smoothly, keeps nearby phase headings visible, allows scrolling down to trailing drift warnings, and supports `PgUp`/`PgDn`/`Home`/`End` plus a live scroll position indicator in the divider.

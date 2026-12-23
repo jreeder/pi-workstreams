@@ -10,6 +10,7 @@ import {
   formatPresenceLabel,
   WorkstreamPresenceRegistry,
 } from "../src/core/presence.ts";
+import { StatusCardStore } from "../src/core/status/cards.ts";
 import {
   suggestWorkstreamForWorkspace,
   WORKSTREAM_BIND_ENTRY_TYPE,
@@ -235,7 +236,7 @@ test("WorkstreamSessionStore preserves active workstream across pi-context branc
   }
 });
 
-test("WorkstreamPresenceRegistry tracks live sessions, prunes dead/stale PIDs, and reads pi-side-agents", async () => {
+test("WorkstreamPresenceRegistry lists live sessions, hides dead ones, and reads pi-side-agents", async () => {
   const workspace = mkdtempSync(join(tmpdir(), "pi-ws-presence-"));
   try {
     const root = join(workspace, "project_docs", "workstreams");
@@ -244,43 +245,22 @@ test("WorkstreamPresenceRegistry tracks live sessions, prunes dead/stale PIDs, a
     await createWorkstream(cfg, { slug: "beta-stream", goal: "Beta" });
 
     const alivePids = new Set<number>([process.pid, 9001]);
-    let fakeNow = Date.parse("2026-12-21T12:00:00Z");
-    const presencePath = join(workspace, "workstream-presence.json");
-    const presence = new WorkstreamPresenceRegistry({
-      presencePath,
-      staleMs: 5 * 60 * 1000,
-      isPidAlive: (pid) => alivePids.has(pid),
-      now: () => fakeNow,
-    });
-
-    // Live session + dead PID + stale session
-    presence.upsert({
-      sessionId: "sess-live-other",
+    const presence = new WorkstreamPresenceRegistry(
+      new StatusCardStore({ dir: join(workspace, "status"), isAlive: (pid) => alivePids.has(pid) }),
+    );
+    const otherCard = {
+      id: "sess-live-other",
+      name: "other-tab",
       pid: 9001,
-      root,
-      slug: "alpha-stream",
+      startedAt: Date.now(),
+      status: "attention" as const,
       cwd: workspace,
       branch: "feat/alpha",
-      sessionName: "other-tab",
-      kind: "session",
-    });
-    presence.upsert({
-      sessionId: "sess-dead",
-      pid: 99999,
       root,
-      slug: "alpha-stream",
-      cwd: workspace,
-      kind: "session",
-    });
-    presence.upsert({
-      sessionId: "sess-stale",
-      pid: 9001,
-      root,
-      slug: "beta-stream",
-      cwd: workspace,
-      kind: "session",
-      updatedAt: "2026-12-21T11:00:00Z",
-    });
+      workstream: "alpha-stream",
+    };
+    presence.cards.write(otherCard);
+    presence.cards.write({ ...otherCard, id: "sess-dead", pid: 99999 });
 
     // Add a pi-side-agents registry with one active matching agent and one finished agent
     const sideDir = join(workspace, ".pi", "side-agents");
@@ -327,11 +307,11 @@ test("WorkstreamPresenceRegistry tracks live sessions, prunes dead/stale PIDs, a
     const grouped = store.getPresenceBySlug();
     const alphaEntries = grouped.get("alpha-stream") ?? [];
     assert.equal(alphaEntries.length, 3, "Should include self, other live session, and running side-agent");
-    assert.equal(grouped.has("beta-stream"), false, "Stale session and done side-agent should be pruned/excluded");
+    assert.equal(grouped.has("beta-stream"), false, "Done side-agent should be excluded");
 
     const labels = alphaEntries.map((e) => formatPresenceLabel(e, "sess-self"));
     assert.ok(labels.some((l) => l.includes("main-tab (this)") && l.includes("@main")));
-    assert.ok(labels.some((l) => l.includes("other-tab") && l.includes("@feat/alpha")));
+    assert.ok(labels.some((l) => l.includes("other-tab [attention]") && l.includes("@feat/alpha")));
     assert.ok(labels.some((l) => l.includes("side:ag-1") && l.includes("tmux#3")));
 
     // Detaching removes current session from presence
@@ -340,18 +320,11 @@ test("WorkstreamPresenceRegistry tracks live sessions, prunes dead/stale PIDs, a
     assert.equal(afterDetach.length, 2);
     assert.ok(!afterDetach.some((e) => e.sessionId === "sess-self"));
 
-    // Killing other PID prunes it automatically
+    // Killing the other session hides it
     alivePids.delete(9001);
     const afterKill = store.getPresenceBySlug().get("alpha-stream") ?? [];
     assert.equal(afterKill.length, 1);
     assert.equal(afterKill[0]?.kind, "side-agent");
-
-    // Advancing clock beyond staleMs also prunes
-    alivePids.add(process.pid);
-    store.bind(pi, "beta-stream");
-    assert.equal((store.getPresenceBySlug().get("beta-stream") ?? []).length, 1);
-    fakeNow += 10 * 60 * 1000;
-    assert.equal((store.getPresenceBySlug().get("beta-stream") ?? []).length, 0);
 
     store.dispose();
   } finally {

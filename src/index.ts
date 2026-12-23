@@ -90,6 +90,7 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
     currentCtx = ctx;
     store.discover(ctx.cwd);
     store.reconstructFromBranch(ctx);
+    store.pruneExitedCards();
 
     // Apply CLI --workstream flag on initial startup if not already bound
     const flagSlug = pi.getFlag("workstream");
@@ -158,6 +159,7 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
   // `pi-context` follow-up) so the model regains workstream awareness immediately.
   pi.on("before_agent_start", async (event, ctx) => {
     currentCtx = ctx;
+    if (event.messageType === "user") store.setActivity(event.prompt);
     const isPiContextContinuation =
       event.messageType === "custom" &&
       event.message?.customType === "pi-context";
@@ -165,6 +167,32 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
     const notice = store.consumePendingTailNotice();
     if (!notice) return undefined;
     return { message: notice };
+  });
+
+  // Status card: what this session is doing, for dashboards in other processes
+  let lastRunFailed = false;
+  pi.on("agent_start", async () => {
+    store.setRunState("working");
+  });
+  pi.on("agent_end", async (event) => {
+    const lastAssistant = event.messages.findLast((m) => m.role === "assistant");
+    lastRunFailed = lastAssistant?.stopReason === "error";
+  });
+  // Not agent_end: Pi can still retry or compact and continue after it.
+  pi.on("agent_settled", async () => {
+    store.setRunState(lastRunFailed ? "error" : "idle");
+  });
+  pi.on("ui_prompt_start", async (event) => {
+    store.startWaiting(event);
+  });
+  pi.on("ui_prompt_end", async () => {
+    store.stopWaiting();
+  });
+  pi.on("session_info_changed", async (_event, ctx) => {
+    store.setSessionContext(ctx);
+  });
+  pi.on("model_select", async (_event, ctx) => {
+    store.setSessionContext(ctx);
   });
 
   // Auto-refresh workstream state when built-in edit/write modifies files
