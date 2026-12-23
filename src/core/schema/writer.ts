@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import {
   loadTemplate,
   renderTemplate,
@@ -8,6 +8,7 @@ import {
   titleFromSlug,
   todayIsoDate,
 } from "../config.ts";
+import { withFileLock } from "../file-lock.ts";
 import { parseFrontmatter, upsertFrontmatter, type FrontmatterData } from "./frontmatter.ts";
 import type {
   FileMutationRunner,
@@ -57,6 +58,22 @@ export const defaultMutationRunner: FileMutationRunner = async (filePath, fn) =>
   );
   return next;
 };
+
+/** Every session updates the index, so its read-modify-write also has to exclude other processes. */
+function mutateIndex(
+  config: WorkstreamsProjectConfig,
+  mutate: FileMutationRunner,
+  fn: () => Promise<void>,
+): Promise<void> {
+  return mutate(config.indexFile, () => withFileLock(config.indexFile, fn));
+}
+
+/** Replaces the index in one step, because readers don't take the lock. */
+async function writeIndex(config: WorkstreamsProjectConfig, content: string): Promise<void> {
+  const tmpPath = join(dirname(config.indexFile), `.${basename(config.indexFile)}.${process.pid}.tmp`);
+  await writeFile(tmpPath, content, "utf8");
+  await rename(tmpPath, config.indexFile);
+}
 
 function escapeTableCell(text: string): string {
   return text.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\r?\n/g, " ").trim();
@@ -174,23 +191,23 @@ export async function initWorkstreamsRoot(
 ): Promise<void> {
   await mkdir(config.activeDir, { recursive: true });
   await mkdir(config.completedDir, { recursive: true });
-  if (!existsSync(config.indexFile)) {
-    await mutate(config.indexFile, async () => {
-      const content = [
-        "# Active Workstreams",
-        "",
-        "Concurrent active workstreams for this project.",
-        "",
-        "## Current active workstreams",
-        "",
-        ACTIVE_INDEX_BEGIN,
-        "- *(none yet)*",
-        ACTIVE_INDEX_END,
-        "",
-      ].join("\n");
-      await writeFile(config.indexFile, content, "utf8");
-    });
-  }
+  await mkdir(dirname(config.indexFile), { recursive: true });
+  await mutateIndex(config, mutate, async () => {
+    if (existsSync(config.indexFile)) return;
+    const content = [
+      "# Active Workstreams",
+      "",
+      "Concurrent active workstreams for this project.",
+      "",
+      "## Current active workstreams",
+      "",
+      ACTIVE_INDEX_BEGIN,
+      "- *(none yet)*",
+      ACTIVE_INDEX_END,
+      "",
+    ].join("\n");
+    await writeIndex(config, content);
+  });
 }
 
 function formatIndexBullet(ws: Workstream): string {
@@ -221,7 +238,7 @@ export async function updateActiveIndexEntry(
     await initWorkstreamsRoot(config, mutate);
   }
 
-  await mutate(config.indexFile, async () => {
+  await mutateIndex(config, mutate, async () => {
     const current = await readFile(config.indexFile, "utf8");
     const hasMarkers = current.includes(ACTIVE_INDEX_BEGIN) && current.includes(ACTIVE_INDEX_END);
 
@@ -245,7 +262,7 @@ export async function updateActiveIndexEntry(
       const blockBody = lines.length > 0 ? lines.join("\n") : "- *(none yet)*";
       const next = replaceManagedBlock(current, ACTIVE_INDEX_BEGIN, ACTIVE_INDEX_END, blockBody);
       if (next !== null) {
-        await writeFile(config.indexFile, next, "utf8");
+        await writeIndex(config, next);
         return;
       }
     }
@@ -258,14 +275,14 @@ export async function updateActiveIndexEntry(
     if (entryBullet === null) {
       if (existingIdx !== -1) {
         lines.splice(existingIdx, 1);
-        await writeFile(config.indexFile, lines.join("\n"), "utf8");
+        await writeIndex(config, lines.join("\n"));
       }
       return;
     }
 
     if (existingIdx !== -1) {
       lines[existingIdx] = entryBullet;
-      await writeFile(config.indexFile, lines.join("\n"), "utf8");
+      await writeIndex(config, lines.join("\n"));
       return;
     }
 
@@ -281,12 +298,12 @@ export async function updateActiveIndexEntry(
         insertAt--;
       }
       lines.splice(insertAt, 0, entryBullet);
-      await writeFile(config.indexFile, lines.join("\n"), "utf8");
+      await writeIndex(config, lines.join("\n"));
       return;
     }
 
     const sep = current.endsWith("\n") ? "" : "\n";
-    await writeFile(config.indexFile, `${current}${sep}${entryBullet}\n`, "utf8");
+    await writeIndex(config, `${current}${sep}${entryBullet}\n`);
   });
 }
 
