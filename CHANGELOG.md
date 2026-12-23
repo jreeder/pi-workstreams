@@ -19,6 +19,7 @@
 
 ### Added
 
+- The `workstream` tool can create git worktrees for a workstream (`worktree`), in several repos at once and on one branch name. Sessions bound to the workstream are told where they are. Archiving deletes them, except those with uncommitted changes or a detached HEAD, and never deletes a branch.
 - Sessions can open in herdr and Rex as well as tmux. By default they open in the one that started the current session, also when they are nested. `workstreams.sessionManager` in `~/.pi/agent/settings.json` picks one instead. The `ws` dashboard goes to sessions in all of them.
 - The `workstream` tool can create a workstream without binding the session (`create` with `bind: false`) and open it in a new Pi session (`start`), so an agent can hand work over. A session bound to the workstream lets go of it when another one is started.
 - `workstreams.startPrompt` in `~/.pi/agent/settings.json` wraps the task of every started session, for example in a Pi prompt template: `"/orchestrator \"{{task}}\""`.
