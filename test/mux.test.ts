@@ -11,7 +11,53 @@ import { findHost } from "../src/mux/host.ts";
 
 const cli = new URL("../bin/ws.js", import.meta.url).pathname;
 const cardsModule = new URL("../src/core/status/cards.ts", import.meta.url).href;
-const skip = spawnSync("herdr", ["--version"]).error ? "herdr is not installed" : false;
+
+interface ManagerUnderTest {
+  /** Runs the server until it is stopped. */
+  serve: string[];
+  stop: string[];
+  /** Fails while the server isn't ready. */
+  ping: string[];
+  place: string;
+  /** Opens another folder and then the project, and returns the project's shell. */
+  createProject(run: (...args: string[]) => string, other: string, project: string): { pane: string; session: string };
+  type(pane: string, command: string): string[];
+  listLabels(run: (...args: string[]) => string, session: string): string[];
+  paneVariable: string;
+}
+
+const MANAGERS: Record<string, ManagerUnderTest> = {
+  herdr: {
+    serve: ["server"],
+    stop: ["server", "stop"],
+    ping: ["pane", "list"],
+    place: "herdr workspace proj",
+    createProject(run, other, project) {
+      run("workspace", "create", "--cwd", other, "--label", "elsewhere");
+      const { root_pane: pane } = JSON.parse(run("workspace", "create", "--cwd", project, "--label", "proj")).result;
+      return { pane: pane.pane_id, session: pane.workspace_id };
+    },
+    type: (pane, command) => ["pane", "run", pane, command],
+    listLabels: (run, session) =>
+      JSON.parse(run("tab", "list", "--workspace", session)).result.tabs.map((tab: { label: string }) => tab.label),
+    paneVariable: "HERDR_PANE_ID",
+  },
+  rex: {
+    serve: ["server", "run"],
+    stop: ["server", "stop"],
+    ping: ["--autostart=false", "ls"],
+    place: "Rex session proj",
+    createProject(run, other, project) {
+      run("new", "elsewhere", "--cwd", other);
+      const created = JSON.parse(run("new", "proj", "--cwd", project, "--json"));
+      return { pane: created.initial_windows[0].block_ids[0], session: created.session_id };
+    },
+    type: (pane, command) => ["send", "-s", pane, "-b", pane, `${command}\n`],
+    listLabels: (run, session) =>
+      JSON.parse(run("window", "ls", "-s", session, "--json")).windows.map((window: { label: string }) => window.label),
+    paneVariable: "REX_BLOCK",
+  },
+};
 
 /** A process tree given from the innermost process outwards. */
 function hostOf(...commands: string[]) {
@@ -25,6 +71,8 @@ test("the innermost session manager is the host, whatever is around it", () => {
   assert.equal(hostOf("node", "bash", "tmux: server", "bash", "herdr").manager, "tmux");
   // The herdr server stays a child of the client that started it.
   assert.equal(hostOf("node", "bash", "herdr", "herdr", "bash", "tmux: server").manager, "herdr");
+  assert.equal(hostOf("node", "bash", "herdr", "herdr", "zsh", "login", "rex").manager, "herdr");
+  assert.equal(hostOf("node", "zsh", "login", "/Applications/Rex.app/Contents/MacOS/rex").manager, "rex");
   assert.equal(hostOf("node", "zsh", "/usr/bin/login", "tmuxinator").manager, undefined);
   assert.deepEqual(hostOf("node", "bash", "herdr").pids, [10, 11]);
 });
@@ -46,87 +94,93 @@ test("the session manager setting accepts only known names", () => {
   }
 });
 
-test("a session started from a herdr pane opens as a tab of the same workspace", { skip }, async (t) => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "ws-herdr-")));
-  const project = join(dir, "it's a project");
-  const root = join(project, "workstreams");
-  const agentDir = join(dir, "agent");
-  const startedFile = join(dir, "started.json");
-  mkdirSync(agentDir);
-  await createWorkstream(buildDefaultConfigForRoot(root, project), { slug: "alpha" });
-  await createWorkstream(buildDefaultConfigForRoot(root, project), { slug: "beta" });
-  const fakePi = join(dir, "fake-pi.mjs");
-  writeFileSync(
-    fakePi,
-    `import { writeFileSync } from "node:fs";
-    const { StatusCardStore } = await import(${JSON.stringify(cardsModule)});
-    const args = process.argv.slice(2);
-    const slug = args[args.indexOf("--workstream") + 1];
-    if (slug === "beta") { console.error("bad config"); process.exit(3); }
-    writeFileSync(${JSON.stringify(startedFile)}, JSON.stringify({ args, cwd: process.cwd(), env: process.env }));
-    new StatusCardStore().write({ id: slug, pid: process.pid, startedAt: Date.now(), status: "idle",
-      cwd: process.cwd(), root: ${JSON.stringify(root)}, workstream: slug });
-    process.once("SIGUSR1", () => process.exit(0));
-    setInterval(() => {}, 1000);`,
-  );
-  writeFileSync(
-    join(agentDir, "settings.json"),
-    JSON.stringify({ workstreams: { launchCommand: [process.execPath, fakePi] } }),
-  );
+for (const [name, manager] of Object.entries(MANAGERS)) {
+  const skip = spawnSync(name, ["help"]).error ? `${name} is not installed` : false;
+  test(`a session started from ${name} opens next to it, in the same project`, { skip }, async (t) => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "ws-mux-")));
+    const project = join(dir, "it's a project");
+    const root = join(project, "workstreams");
+    const agentDir = join(dir, "agent");
+    const startedFile = join(dir, "started.json");
+    mkdirSync(agentDir);
+    await createWorkstream(buildDefaultConfigForRoot(root, project), { slug: "alpha" });
+    await createWorkstream(buildDefaultConfigForRoot(root, project), { slug: "beta" });
+    const fakePi = join(dir, "fake-pi.mjs");
+    writeFileSync(
+      fakePi,
+      `import { writeFileSync } from "node:fs";
+      const { StatusCardStore } = await import(${JSON.stringify(cardsModule)});
+      const args = process.argv.slice(2);
+      const slug = args[args.indexOf("--workstream") + 1];
+      if (slug === "beta") { console.error("bad config"); process.exit(3); }
+      writeFileSync(${JSON.stringify(startedFile)}, JSON.stringify({ args, cwd: process.cwd(), env: process.env }));
+      new StatusCardStore().write({ id: slug, pid: process.pid, startedAt: Date.now(), status: "idle",
+        cwd: process.cwd(), root: ${JSON.stringify(root)}, workstream: slug });
+      process.once("SIGUSR1", () => process.exit(0));
+      setInterval(() => {}, 1000);`,
+    );
+    writeFileSync(
+      join(agentDir, "settings.json"),
+      JSON.stringify({ workstreams: { launchCommand: [process.execPath, fakePi] } }),
+    );
 
-  const outer = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(HERDR|TMUX)/.test(name)));
-  const env = {
-    ...outer,
-    ...{ NODE_OPTIONS: "", HOME: dir, XDG_CONFIG_HOME: join(dir, "config"), SHELL: "/bin/sh", TMUX_TMPDIR: dir },
-    ...{ HERDR_SOCKET_PATH: join(dir, "herdr.sock"), PI_CODING_AGENT_DIR: agentDir, PI_WS_STATUS_DIR: join(dir, "status") },
-  };
-  const herdr = (...args: string[]) => spawnSync("herdr", args, { encoding: "utf8", env });
-  const query = (...args: string[]) => JSON.parse(herdr(...args).stdout).result;
-  const waitFor = async (what: string, check: () => boolean) => {
-    for (let i = 0; i < 100; i++) {
-      if (check()) return;
-      await sleep(100);
-    }
-    assert.fail(`Timed out waiting for ${what}`);
-  };
-  const server = spawn("herdr", ["server"], { env, stdio: "ignore" });
-  t.after(async () => {
-    herdr("server", "stop");
-    server.kill();
-    if (server.exitCode === null && server.signalCode === null) await new Promise((done) => server.once("exit", done));
-    rmSync(dir, { recursive: true, force: true });
+    const outer = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(HERDR|TMUX|REX)/.test(name)));
+    const env = {
+      ...outer,
+      ...{ NODE_OPTIONS: "", HOME: dir, XDG_CONFIG_HOME: join(dir, "config"), SHELL: "/bin/sh", TMUX_TMPDIR: dir, XDG_RUNTIME_DIR: dir, XDG_STATE_HOME: dir },
+      ...{ HERDR_SOCKET_PATH: join(dir, "herdr.sock"), PI_CODING_AGENT_DIR: agentDir, PI_WS_STATUS_DIR: join(dir, "status") },
+    };
+    const call = (...args: string[]) => spawnSync(name, args, { encoding: "utf8", env });
+    const run = (...args: string[]) => {
+      const res = call(...args);
+      assert.equal(res.status, 0, `${name} ${args.join(" ")}: ${res.stdout}${res.stderr}`);
+      return res.stdout;
+    };
+    const waitFor = async (what: string, check: () => boolean) => {
+      for (let i = 0; i < 100; i++) {
+        if (check()) return;
+        await sleep(100);
+      }
+      assert.fail(`Timed out waiting for ${what}`);
+    };
+    const server = spawn(name, manager.serve, { env, stdio: "ignore" });
+    t.after(async () => {
+      call(...manager.stop);
+      server.kill();
+      if (server.exitCode === null && server.signalCode === null) await new Promise((done) => server.once("exit", done));
+      rmSync(dir, { recursive: true, force: true });
+    });
+    await waitFor("the server", () => call(...manager.ping).status === 0);
+    const parent = manager.createProject(run, dir, project);
+
+    let runs = 0;
+    const ws = async (args: string, variables = "") => {
+      const output = join(dir, `output-${runs++}`);
+      const command = `${variables} '${process.execPath}' '${cli}' ${args} > '${output}' 2>&1; echo "exit $?" >> '${output}'`;
+      run(...manager.type(parent.pane, command));
+      await waitFor(`ws ${args}`, () => existsSync(output) && /^exit \d+$/m.test(readFileSync(output, "utf8")));
+      return readFileSync(output, "utf8");
+    };
+    const labels = () => manager.listLabels(run, parent.session);
+
+    // A tmux around it must not matter, even if its variables get through.
+    assert.match(await ws("start alpha 'Do it' -d", "TMUX=/outer,1,0 TMUX_PANE=%0 PROJECT_KEY=mine"), new RegExp(`^Started 'alpha' in ${manager.place}\\.\\nexit 0$`, "m"));
+    const started = JSON.parse(readFileSync(startedFile, "utf8"));
+    assert.equal(started.args.at(-1), "Do it");
+    assert.equal(started.cwd, project);
+    assert.equal(started.env.PROJECT_KEY, "mine");
+    assert.equal(started.env.TMUX, undefined);
+    assert.notEqual(started.env[manager.paneVariable], parent.pane);
+    assert.ok(labels().includes("alpha"));
+    assert.match(await ws("start alpha -d"), new RegExp(`already running in ${manager.place}`));
+    assert.deepEqual(readdirSync(join(dir, ".pi", "ws", "launch")), []);
+
+    assert.match(await ws("start beta -d"), /Pi exited while starting 'beta':[^]*bad config[^]*exit 1/);
+    await ws("start beta -d");
+    assert.equal(labels().filter((label) => label === "beta").length, 1, "A retry replaces the failed window");
+
+    const card = JSON.parse(readFileSync(join(dir, "status", "alpha.json"), "utf8"));
+    process.kill(card.pid, "SIGUSR1");
+    await waitFor("the window to close after a normal exit", () => !labels().includes("alpha"));
   });
-  await waitFor("the herdr server", () => herdr("pane", "list").status === 0);
-  query("workspace", "create", "--cwd", dir, "--label", "elsewhere");
-  const parent = query("workspace", "create", "--cwd", project, "--label", "proj").root_pane;
-
-  let runs = 0;
-  const ws = async (args: string, variables = "") => {
-    const output = join(dir, `output-${runs++}`);
-    const command = `${variables} '${process.execPath}' '${cli}' ${args} > '${output}' 2>&1; echo "exit $?" >> '${output}'`;
-    herdr("pane", "run", parent.pane_id, command);
-    await waitFor(`ws ${args}`, () => existsSync(output) && /^exit \d+$/m.test(readFileSync(output, "utf8")));
-    return readFileSync(output, "utf8");
-  };
-  const tabs = () => query("tab", "list", "--workspace", parent.workspace_id).tabs.map((tab: { label: string }) => tab.label);
-
-  // A tmux around herdr must not matter, even if its variables get through.
-  assert.match(await ws("start alpha 'Do it' -d", "TMUX=/outer,1,0 TMUX_PANE=%0 PROJECT_KEY=mine"), /^Started 'alpha' in herdr workspace proj\.\nexit 0$/m);
-  const started = JSON.parse(readFileSync(startedFile, "utf8"));
-  assert.equal(started.args.at(-1), "Do it");
-  assert.equal(started.cwd, project);
-  assert.equal(started.env.PROJECT_KEY, "mine");
-  assert.equal(started.env.TMUX, undefined);
-  assert.notEqual(started.env.HERDR_PANE_ID, parent.pane_id);
-  assert.ok(tabs().includes("alpha"));
-  assert.match(await ws("start alpha -d"), /already running in herdr workspace proj/);
-  assert.deepEqual(readdirSync(join(dir, ".pi", "ws", "launch")), []);
-
-  assert.match(await ws("start beta -d"), /Pi exited while starting 'beta':[^]*bad config[^]*exit 1/);
-  await ws("start beta -d");
-  assert.equal(tabs().filter((label: string) => label === "beta").length, 1, "A retry replaces the failed tab");
-
-  const card = JSON.parse(readFileSync(join(dir, "status", "alpha.json"), "utf8"));
-  process.kill(card.pid, "SIGUSR1");
-  await waitFor("the tab to close after a normal exit", () => !tabs().includes("alpha"));
-});
+}

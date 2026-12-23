@@ -1,12 +1,19 @@
 import { loadSessionManager } from "../core/config.ts";
 import { herdr } from "./herdr.ts";
 import { findHost } from "./host.ts";
+import { rex } from "./rex.ts";
 import { tmux } from "./tmux.ts";
 import type { ManagedWindow, SessionManager, SessionManagerKind, Target } from "./types.ts";
 
 export type { ManagedWindow, SessionManager, SessionManagerKind, Target } from "./types.ts";
 
-const MANAGERS: Record<SessionManagerKind, SessionManager> = { tmux, herdr };
+const PLACE_NAMES: Record<SessionManagerKind, string> = {
+  tmux: "tmux session",
+  herdr: "herdr workspace",
+  rex: "Rex session",
+};
+
+const MANAGERS: Record<SessionManagerKind, SessionManager> = { tmux, herdr, rex };
 
 export function managerOf(target: Target): SessionManager {
   return MANAGERS[target.manager];
@@ -23,7 +30,7 @@ export function listWorkstreamWindows(): ManagedWindow[] {
 }
 
 export function describePlace(target: Target): string {
-  return `${target.manager === "tmux" ? "tmux session" : "herdr workspace"} ${target.session}`;
+  return `${PLACE_NAMES[target.manager]} ${target.session}`;
 }
 
 /** The pane a process runs in, or undefined outside a session manager. */

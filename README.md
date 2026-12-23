@@ -100,7 +100,7 @@ Project-specific template overrides can be placed in `.pi/workstreams/templates/
 | :--- | :--- |
 | `/ws` or `Ctrl+Shift+W` | Open interactive Workstreams dashboard overlay |
 | `Alt+Shift+W` (or click widget heading) | Toggle `belowEditor` progress bar expanded/collapsed |
-| `/ws start <slug> [task]` / `o` in `/ws` | Open a workstream in its own Pi session, in tmux or herdr |
+| `/ws start <slug> [task]` / `o` in `/ws` | Open a workstream in its own Pi session, in tmux, herdr or Rex |
 | `/ws use [slug]` / `/ws off` | Bind or detach the current session |
 | `/ws root [path]` / `R` in `/ws` | Set or switch the workstreams root folder (saves to `.pi/workstreams.json`) |
 | `/ws new <slug> [--from <ISSUE>]` | Scaffold a canonical workstream (optionally seeded from an issue) |
@@ -117,26 +117,26 @@ Project-specific template overrides can be placed in `.pi/workstreams/templates/
 
 ## Starting Workstreams
 
-Each workstream can run in its own Pi session, in a tmux window or herdr tab. Start one in any of these ways:
+Each workstream can run in its own Pi session, in a tmux window, herdr tab or Rex window. Start one in any of these ways:
 
 - In `/ws`, select a workstream and press `o`. You can give it a task.
 - `/ws start <slug> [task]`
 - Ask the agent, for example "create a workstream for this and start a new session on it". It creates the workstream without binding your session, writes its docs, and starts the new session with the task. An agent-started session can't start others itself, but you can still use `/ws start` there.
 - `ws start <slug> [task]` in a shell. It then takes you to the window, or leaves it in the background with `-d`.
 
-This needs tmux 3.2 or later, or herdr (tested with 0.9.5). To use `ws` in a shell, [link it first](#the-ws-shell-command).
+This needs tmux 3.2 or later, herdr (tested with 0.9.5), or Rex (tested with 1.0.1). To use `ws` in a shell, [link it first](#the-ws-shell-command).
 
-**tmux or herdr:** the new session opens in whichever of the two started the current one. If they are nested, that is the inner one: from herdr inside tmux, you get a herdr tab. Outside both, tmux is used. To always use one of them, set it in `~/.pi/agent/settings.json`:
+**tmux, herdr or Rex:** the new session opens in whichever of them started the current one. If they are nested, that is the inner one: from herdr inside tmux or Rex, you get a herdr tab. Outside all of them, tmux is used. To always use one of them, set it in `~/.pi/agent/settings.json`:
 
 ```json
 { "workstreams": { "sessionManager": "herdr" } }
 ```
 
-The values are `"auto"` (the default), `"tmux"` and `"herdr"`.
+The values are `"auto"` (the default), `"tmux"`, `"herdr"` and `"rex"`.
 
-**One tmux session or herdr workspace per project folder:** each workstream is a window in its project's tmux session, or a tab in its herdr workspace. That is the one that already holds the project's workstreams, or the one in the current folder or the closest folder above it. If there is none, a new one is created and named after the folder. One in your home folder is used only from inside it.
+**One tmux session, herdr workspace or Rex session per project folder:** each workstream is a window or tab in it. That is the one that already holds the project's workstreams, or the one in the current folder or the closest folder above it. If there is none, a new one is created and named after the folder. One in your home folder is used only from inside it.
 
-**Environment:** the new session gets the environment of the session or shell that started it, including variables loaded by direnv. It does not get the copy that tmux or herdr has, which can be from another project. Changes to `.envrc` reach it after a restart.
+**Environment:** the new session gets the environment of the session or shell that started it, including variables loaded by direnv. It does not get the copy that tmux, herdr or Rex has, which can be from another project. Changes to `.envrc` reach it after a restart.
 
 **No duplicates:** each workstream has one Pi session. If it already has a window, `ws start` goes to it and the `/ws` commands tell you where it is. A workstream that is open in a Pi session elsewhere is refused.
 
@@ -168,12 +168,13 @@ Run `ws` in a terminal to see the workstreams and Pi sessions of every project o
 | Key | Action |
 | :--- | :--- |
 | `↑`/`↓` or `k`/`j` | Select |
-| `Enter` | Go to the session's tmux or herdr pane. If the dashboard doesn't run in the same one, it attaches to it, and detaching brings you back |
+| `Enter` | Go to the session's pane. If the dashboard doesn't run in the same one, it attaches to it, and detaching brings you back |
 | `o` | Start a session for the workstream, with an optional task |
 | `q` | Quit |
 
-- `Enter` also finds sessions you started yourself, as long as they run in tmux or herdr.
+- `Enter` also finds sessions you started yourself, as long as they run in tmux, herdr or Rex.
 - From a tmux inside herdr, `Enter` can only select a herdr session, because herdr doesn't attach inside itself.
+- Rex has no terminal client, so `Enter` brings up the Rex app. From outside the session's own Rex session, that needs exactly one open Rex app, with Remote Control turned on in it. Otherwise the session is only selected.
 - A session started here gets the environment direnv loads for its own project folder, not the dashboard's. If the folder has an `.envrc` and direnv is not on `PATH`, the start is refused.
 - A project appears once Pi (with this extension) or `ws` has run in its folder. The list is kept in `~/.pi/ws/projects/`.
 

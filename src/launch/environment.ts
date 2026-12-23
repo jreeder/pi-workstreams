@@ -26,6 +26,7 @@ export function wasStartedByAgent(): boolean {
 const KEPT_FROM_WINDOW: Record<SessionManagerKind, string> = {
   tmux: "TMUX|TMUX_PANE|TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION",
   herdr: "HERDR_*|TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION",
+  rex: "REX_*|OSC7577_TOKEN|SSH_AUTH_SOCK|TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION",
 };
 
 function shellQuote(value: string): string {
@@ -36,6 +37,8 @@ export function inheritableEnv(env: NodeJS.ProcessEnv): Record<string, string> {
   const inherited: Record<string, string> = {};
   for (const [name, value] of Object.entries(env)) {
     if (value === undefined || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) continue;
+    // Rex gives each terminal its own agent socket, which goes away with the terminal.
+    if (name === "SSH_AUTH_SOCK" && value.includes("/rex/agent/")) continue;
     if (!PER_TERMINAL.some((pattern) => pattern.test(name))) inherited[name] = value;
   }
   return inherited;
