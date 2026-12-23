@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { buildDefaultConfigForRoot, discoverWorkstreamsConfig } from "../src/config.ts";
-import { findWorkstreamBySlug } from "../src/schema/parser.ts";
-import { countWarningOrErrorDrift } from "../src/schema/validator.ts";
+import { buildDefaultConfigForRoot, discoverWorkstreamsConfig } from "../src/core/config.ts";
+import { findWorkstreamBySlug } from "../src/core/schema/parser.ts";
+import { countWarningOrErrorDrift } from "../src/core/schema/validator.ts";
 import {
   addPhaseToPlan,
   addTaskToPlan,
@@ -17,7 +17,7 @@ import {
   setPlanTaskChecked,
   syncWorkstreamDocs,
   updateHandoff,
-} from "../src/schema/writer.ts";
+} from "../src/core/schema/writer.ts";
 
 test("full canonical workstream/v1 lifecycle: create -> add_phase -> add_task -> check -> log -> handoff -> link -> sync -> archive", async () => {
   const workspace = mkdtempSync(join(tmpdir(), "pi-ws-life-"));

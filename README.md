@@ -12,7 +12,7 @@ Local-first workstream creation, canonical `workstream/v1` Markdown templates, s
   - Terminal/tmux window title (`pi · <repo> [<slug>]`)
   - Collapsible `belowEditor` progress widget (`Alt+Shift+W` or click heading in fullscreen mode) with multi-session/side-agent presence badges
   - Interactive `/ws` dashboard overlay (`Ctrl+Shift+W`) with scrollable `Plan`, `Status`, `Context`, `Handoff`, and `Issues` tabs (arrows, `PgUp`/`PgDn`, `Home`/`End`), inline checklist toggling, live cross-session presence, and one-key tracker reconciliation
-- **Cross-session presence:** Tracks active Pi sessions in `~/.pi/agent/workstream-presence.json` (with PID + staleness pruning) and augments with live `pi-side-agents` worktrees (`.pi/side-agents/registry.json`), visible in `/ws`, `/ws who`, and `workstream({ action: "list" | "inspect" })`.
+- **Cross-session presence:** Each Pi session bound to a workstream keeps a status card in `~/.pi/ws/status/` (see [Status Cards](#status-cards)). `/ws`, `/ws who`, and `workstream({ action: "list" | "inspect" })` show them alongside live `pi-side-agents` worktrees (`.pi/side-agents/registry.json`).
 - **Issue tracker bridge (local-first):** Explicit pull/reconcile/publish/create workflows via built-in `gh` (GitHub), `glab` (GitLab), and Pi MCP bridge (`mcp-atlassian` Jira) adapters, interactive drift reconciliation in `[5 Issues]` (`Space`/`x`/`X` to check off remote-Done tasks, `i`/`I` to import unlinked Epic children), plus a `pi.events` hook (`workstreams:register-tracker`) for custom adapters.
 - **Bundled agent skill:** Ships `skills/workstreams/SKILL.md` so agents follow canonical file responsibilities automatically.
 
@@ -97,7 +97,26 @@ Project-specific template overrides can be placed in `.pi/workstreams/templates/
 | `/ws who` | Show active Pi sessions and `pi-side-agents` currently bound to workstreams |
 | `pi --workstream <slug>` | Bind a workstream on startup |
 
+## Status Cards
+
+A session bound to a workstream writes `~/.pi/ws/status/<session-id>.json` whenever its state changes, and deletes it on exit. Other tools can read the directory.
+
+| `status` | Meaning |
+| :--- | :--- |
+| `working` | A run is in progress |
+| `idle` | The last run finished |
+| `attention` | A dialog is waiting for the user; `waitingFor` has its kind, title, and start time |
+| `error` | The last run ended in an error |
+
+Cards also hold the workstream and root, cwd, branch, model, session file, and the first line of the latest prompt. The full schema is `StatusCard` in `src/core/status/cards.ts`.
+
+A crashed session leaves its card behind. Readers detect that by comparing `pid` and `processStart` with the running process; `StatusCardStore.list()` does this and returns such cards as `exited`. They are deleted after 7 days.
+
+The path does not follow `PI_CODING_AGENT_DIR`, so sessions with different agent directories still see each other. `PI_WS_STATUS_DIR` overrides it, and must then be set for every session.
+
 ## Development
+
+`src/core/` must not import Pi or anything outside itself, so that it can run in a standalone process. `test/core-standalone.test.ts` checks this.
 
 ```bash
 npm run check

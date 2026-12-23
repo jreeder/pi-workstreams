@@ -5,8 +5,8 @@ import {
   type TuiMouseEvent,
   type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
-import type { Workstream } from "../schema/model.ts";
-import { countWarningOrErrorDrift } from "../schema/validator.ts";
+import type { Workstream } from "../core/schema/model.ts";
+import { countWarningOrErrorDrift } from "../core/schema/validator.ts";
 import type { WorkstreamSessionStore } from "../state/session.ts";
 
 export const WORKSTREAM_WIDGET_KEY = "pi-workstream-hud";

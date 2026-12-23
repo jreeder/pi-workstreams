@@ -91,7 +91,7 @@ const VALID_SPECIAL_KEYS = new Set([
   "f12",
 ]);
 
-const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const BUILTIN_TEMPLATES_DIR = join(PACKAGE_ROOT, "templates");
 
 function isPlainObject(val: unknown): val is Record<string, unknown> {

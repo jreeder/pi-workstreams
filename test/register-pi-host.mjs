@@ -1,8 +1,11 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { register } from "node:module";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
+// Keep test sessions out of the real ~/.pi/ws/status
+process.env.PI_WS_STATUS_DIR = mkdtempSync(join(tmpdir(), "pi-ws-status-"));
 
 const HOST_PACKAGES = [
   "@earendil-works/pi-coding-agent",

@@ -13,9 +13,9 @@ import {
   type Component,
   type TUI,
 } from "@earendil-works/pi-tui";
-import { saveProjectWorkstreamsRoot, slugify } from "../config.ts";
-import type { RemoteIssue, TrackerDrift, Workstream, WorkstreamTask } from "../schema/model.ts";
-import { countWarningOrErrorDrift } from "../schema/validator.ts";
+import { saveProjectWorkstreamsRoot, slugify } from "../core/config.ts";
+import type { RemoteIssue, TrackerDrift, Workstream, WorkstreamTask } from "../core/schema/model.ts";
+import { countWarningOrErrorDrift } from "../core/schema/validator.ts";
 import {
   appendStatusLog,
   archiveWorkstream,
@@ -26,14 +26,14 @@ import {
   reconcileRemoteDoneTasks,
   setPlanTaskChecked,
   syncWorkstreamDocs,
-} from "../schema/writer.ts";
-import { formatPresenceLabel, type PresenceEntry } from "../state/presence.ts";
+} from "../core/schema/writer.ts";
+import { formatPresenceLabel, type PresenceEntry } from "../core/presence.ts";
 import type { WorkstreamSessionStore } from "../state/session.ts";
 import {
   collectWorkstreamIssueIds,
   draftStatusComment,
   type TrackerRuntime,
-} from "../trackers/types.ts";
+} from "../core/trackers/types.ts";
 import { userDialogs } from "./dialogs.ts";
 import { renderProgressBar } from "./widget.ts";
 

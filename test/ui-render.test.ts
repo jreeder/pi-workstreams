@@ -5,13 +5,14 @@ import { join } from "node:path";
 import test from "node:test";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth, type TUI } from "@earendil-works/pi-tui";
-import { buildDefaultConfigForRoot } from "../src/config.ts";
-import { createWorkstream, setPlanTaskChecked } from "../src/schema/writer.ts";
-import { findWorkstreamBySlug } from "../src/schema/parser.ts";
-import { WorkstreamPresenceRegistry } from "../src/state/presence.ts";
+import { buildDefaultConfigForRoot } from "../src/core/config.ts";
+import { createWorkstream, setPlanTaskChecked } from "../src/core/schema/writer.ts";
+import { findWorkstreamBySlug } from "../src/core/schema/parser.ts";
+import { WorkstreamPresenceRegistry } from "../src/core/presence.ts";
+import { StatusCardStore } from "../src/core/status/cards.ts";
 import { WorkstreamSessionStore } from "../src/state/session.ts";
-import { TrackerCache } from "../src/trackers/cache.ts";
-import { TrackerRegistry } from "../src/trackers/registry.ts";
+import { TrackerCache } from "../src/core/trackers/cache.ts";
+import { TrackerRegistry } from "../src/core/trackers/registry.ts";
 import { formatFooterBadge, formatTerminalTitle } from "../src/ui/status.ts";
 import { renderProgressBar, renderWorkstreamWidgetLines } from "../src/ui/widget.ts";
 import {
@@ -172,10 +173,9 @@ test("WorkstreamDashboardComponent scrolls Plan tab as cursor moves past viewpor
       ],
     });
 
-    const presence = new WorkstreamPresenceRegistry({
-      presencePath: join(workspace, "presence.json"),
-      isPidAlive: () => true,
-    });
+    const presence = new WorkstreamPresenceRegistry(
+      new StatusCardStore({ dir: join(workspace, "status"), isAlive: () => true }),
+    );
     const trackers = new TrackerRegistry(new TrackerCache(join(workspace, "cache.json")));
     const store = new WorkstreamSessionStore(trackers, presence);
     store.discover(workspace);
@@ -284,19 +284,19 @@ test("WorkstreamDashboardComponent Issues tab reconciles remote-Done tasks and i
       },
     ]);
 
-    const presence = new WorkstreamPresenceRegistry({
-      presencePath: join(workspace, "presence.json"),
-      isPidAlive: () => true,
-    });
-    presence.upsert({
-      sessionId: "other-session",
+    const presence = new WorkstreamPresenceRegistry(
+      new StatusCardStore({ dir: join(workspace, "status"), isAlive: () => true }),
+    );
+    presence.cards.write({
+      id: "other-session",
+      name: "tab-2",
       pid: 4242,
-      root,
-      slug: "tracker-ui",
+      startedAt: Date.now(),
+      status: "idle",
       cwd: workspace,
       branch: "feat/tracker-ui",
-      sessionName: "tab-2",
-      kind: "session",
+      root,
+      workstream: "tracker-ui",
     });
 
     const store = new WorkstreamSessionStore(new TrackerRegistry(cache), presence);
@@ -351,7 +351,7 @@ test("WorkstreamDashboardComponent separates R (set_root) from n (new) when no r
   try {
     const store = new WorkstreamSessionStore(
       new TrackerRegistry(new TrackerCache(join(workspace, "cache.json"))),
-      new WorkstreamPresenceRegistry({ presencePath: join(workspace, "presence.json") }),
+      new WorkstreamPresenceRegistry(new StatusCardStore({ dir: join(workspace, "status") })),
     );
     store.discover(workspace);
     assert.equal(store.getSnapshot().config, null);

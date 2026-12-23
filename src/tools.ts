@@ -1,7 +1,7 @@
 import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
-import { buildDefaultConfigForRoot, slugify } from "./config.ts";
+import { buildDefaultConfigForRoot, slugify } from "./core/config.ts";
 import type {
   IssueLinkRole,
   RemoteIssue,
@@ -9,9 +9,9 @@ import type {
   Workstream,
   WorkstreamLifecycle,
   WorkstreamsProjectConfig,
-} from "./schema/model.ts";
-import { findWorkstreamBySlug } from "./schema/parser.ts";
-import { countWarningOrErrorDrift } from "./schema/validator.ts";
+} from "./core/schema/model.ts";
+import { findWorkstreamBySlug } from "./core/schema/parser.ts";
+import { countWarningOrErrorDrift } from "./core/schema/validator.ts";
 import {
   addPhaseToPlan,
   addTaskToPlan,
@@ -26,15 +26,15 @@ import {
   setPlanTaskChecked,
   syncWorkstreamDocs,
   updateHandoff,
-} from "./schema/writer.ts";
-import { formatPresenceLabel, type PresenceEntry } from "./state/presence.ts";
+} from "./core/schema/writer.ts";
+import { formatPresenceLabel, type PresenceEntry } from "./core/presence.ts";
 import type { WorkstreamSessionStore } from "./state/session.ts";
 import {
   collectWorkstreamIssueIds,
   draftStatusComment,
   type ToolCallResult,
   type TrackerRuntime,
-} from "./trackers/types.ts";
+} from "./core/trackers/types.ts";
 import { userDialogs } from "./ui/dialogs.ts";
 import { renderWorkstreamToolCall, renderWorkstreamToolResult } from "./ui/renderers.ts";
 

@@ -1,14 +1,16 @@
 import { watch, type FSWatcher } from "node:fs";
 import { basename, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { buildDefaultConfigForRoot, discoverWorkstreamsConfig } from "../config.ts";
-import type { Workstream, WorkstreamsProjectConfig } from "../schema/model.ts";
-import { findWorkstreamBySlug, listWorkstreams } from "../schema/parser.ts";
-import { TrackerRegistry } from "../trackers/registry.ts";
+import { buildDefaultConfigForRoot, discoverWorkstreamsConfig } from "../core/config.ts";
+import type { Workstream, WorkstreamsProjectConfig } from "../core/schema/model.ts";
+import { findWorkstreamBySlug, listWorkstreams } from "../core/schema/parser.ts";
+import type { SessionStatus, WaitingFor } from "../core/status/cards.ts";
+import { readProcessStart } from "../core/status/process.ts";
+import { TrackerRegistry } from "../core/trackers/registry.ts";
 import {
   WorkstreamPresenceRegistry,
   type PresenceEntry,
-} from "./presence.ts";
+} from "../core/presence.ts";
 
 export const WORKSTREAM_BIND_ENTRY_TYPE = "workstream-bind";
 export const WORKSTREAM_CONTEXT_MESSAGE_TYPE = "workstream-context";
@@ -158,9 +160,12 @@ export interface SessionIdentity {
   sessionName?: string;
   branch?: string;
   sideAgentId?: string;
+  model?: string;
+  sessionFile?: string;
 }
 
-const PRESENCE_HEARTBEAT_MS = 60_000;
+const EXITED_CARD_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_ACTIVITY_LENGTH = 120;
 
 export class WorkstreamSessionStore {
   private config: WorkstreamsProjectConfig | null = null;
@@ -174,7 +179,12 @@ export class WorkstreamSessionStore {
   private watcherTimer: ReturnType<typeof setTimeout> | null = null;
   private watchedDir: string | null = null;
   private sessionIdentity: SessionIdentity | null = null;
-  private presenceTimer: ReturnType<typeof setInterval> | null = null;
+  private runState: Exclude<SessionStatus, "attention"> = "idle";
+  private activity: string | undefined;
+  private waitingFor: WaitingFor | undefined;
+  private lastWrittenCard: string | null = null;
+  private readonly processStart = readProcessStart(process.pid);
+  private readonly processStartedAt = Math.round(Date.now() - process.uptime() * 1000);
   private readonly listeners = new Set<StoreListener>();
   readonly trackers: TrackerRegistry;
   readonly presence: WorkstreamPresenceRegistry;
@@ -195,25 +205,24 @@ export class WorkstreamSessionStore {
         : this.sessionIdentity?.sessionId;
     if (!sessionId) return;
 
-    const sessionName =
-      typeof sm?.getSessionName === "function" ? sm.getSessionName() : undefined;
-    const sideAgentId = process.env.PI_SIDE_AGENT_ID?.trim() || undefined;
-
+    const previous = this.sessionIdentity;
     this.sessionIdentity = {
       sessionId,
       cwd: ctx.cwd,
-      sessionName: sessionName ?? this.sessionIdentity?.sessionName,
-      branch: gitBranch ?? this.sessionIdentity?.branch,
-      sideAgentId,
+      sessionName: typeof sm?.getSessionName === "function" ? sm.getSessionName() : previous?.sessionName,
+      branch: gitBranch ?? previous?.branch,
+      sideAgentId: process.env.PI_SIDE_AGENT_ID?.trim() || undefined,
+      model: ctx.model?.id,
+      sessionFile: typeof sm?.getSessionFile === "function" ? sm.getSessionFile() : undefined,
     };
-    this.syncPresence();
+    this.syncStatusCard();
   }
 
   setGitBranch(branch: string | undefined): void {
     if (!this.sessionIdentity) return;
     if (this.sessionIdentity.branch === branch) return;
     this.sessionIdentity = { ...this.sessionIdentity, branch };
-    this.syncPresence();
+    this.syncStatusCard();
   }
 
   getCurrentSessionId(): string | null {
@@ -228,45 +237,61 @@ export class WorkstreamSessionStore {
     });
   }
 
-  private writePresenceRecord(): void {
+  /** The prompt that is about to start a run. */
+  setActivity(prompt: string): void {
+    const firstLine = prompt.trim().split("\n", 1)[0]?.trim();
+    if (!firstLine) return;
+    this.activity =
+      firstLine.length > MAX_ACTIVITY_LENGTH ? `${firstLine.slice(0, MAX_ACTIVITY_LENGTH - 1)}…` : firstLine;
+  }
+
+  setRunState(state: Exclude<SessionStatus, "attention">): void {
+    this.runState = state;
+    this.syncStatusCard();
+  }
+
+  startWaiting(prompt: { kind: string; title?: string }): void {
+    // `custom` is also how full-screen views open. Outside a run, the user opened it themselves.
+    if (prompt.kind === "custom" && this.runState !== "working") return;
+    this.waitingFor = { kind: prompt.kind, title: prompt.title, since: Date.now() };
+    this.syncStatusCard();
+  }
+
+  stopWaiting(): void {
+    this.waitingFor = undefined;
+    this.syncStatusCard();
+  }
+
+  pruneExitedCards(): void {
+    this.presence.cards.pruneExited(EXITED_CARD_MAX_AGE_MS);
+  }
+
+  /** Write this session's card if it changed. Only sessions bound to a workstream have one. */
+  private syncStatusCard(): void {
     if (!this.sessionIdentity) return;
+    const { sessionId, sessionName, ...identity } = this.sessionIdentity;
     if (!this.boundSlug || !this.config) {
-      this.presence.remove(this.sessionIdentity.sessionId);
+      this.presence.cards.remove(sessionId);
+      this.lastWrittenCard = null;
       return;
     }
-    this.presence.upsert({
-      sessionId: this.sessionIdentity.sessionId,
+    const card = {
+      ...identity,
+      id: sessionId,
+      name: sessionName,
       pid: process.pid,
-      root: this.config.root,
-      slug: this.boundSlug,
-      cwd: this.sessionIdentity.cwd,
-      branch: this.sessionIdentity.branch,
-      sessionName: this.sessionIdentity.sessionName,
-      kind: this.sessionIdentity.sideAgentId ? "side-agent" : "session",
-      sideAgentId: this.sessionIdentity.sideAgentId,
-    });
-  }
-
-  private stopPresenceHeartbeat(): void {
-    if (this.presenceTimer) {
-      clearInterval(this.presenceTimer);
-      this.presenceTimer = null;
-    }
-  }
-
-  private syncPresence(): void {
-    if (!this.sessionIdentity) return;
-    this.writePresenceRecord();
-    if (this.boundSlug && this.config) {
-      if (!this.presenceTimer) {
-        this.presenceTimer = setInterval(() => {
-          this.writePresenceRecord();
-        }, PRESENCE_HEARTBEAT_MS);
-        this.presenceTimer.unref?.();
-      }
-    } else {
-      this.stopPresenceHeartbeat();
-    }
+      processStart: this.processStart,
+      startedAt: this.processStartedAt,
+      status: this.waitingFor ? ("attention" as const) : this.runState,
+      activity: this.activity,
+      waitingFor: this.waitingFor,
+      root: resolve(this.config.root),
+      workstream: this.boundSlug,
+    };
+    const serialized = JSON.stringify(card);
+    if (serialized === this.lastWrittenCard) return;
+    this.presence.cards.write(card);
+    this.lastWrittenCard = serialized;
   }
 
   subscribe(listener: StoreListener): () => void {
@@ -420,7 +445,7 @@ export class WorkstreamSessionStore {
     }
 
     this.refreshFromDisk(false);
-    this.syncPresence();
+    this.syncStatusCard();
     this.syncWatcher();
     this.emit();
     return this.activeWorkstream;
@@ -555,9 +580,10 @@ export class WorkstreamSessionStore {
   }
 
   dispose(): void {
-    this.stopPresenceHeartbeat();
     if (this.sessionIdentity) {
-      this.presence.remove(this.sessionIdentity.sessionId);
+      this.presence.cards.remove(this.sessionIdentity.sessionId);
+      // Prompt-end events can still arrive after shutdown and must not recreate the card.
+      this.sessionIdentity = null;
     }
     this.stopWatcher();
     this.listeners.clear();

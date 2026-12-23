@@ -3,14 +3,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { discoverWorkstreamsConfig } from "../src/config.ts";
+import { discoverWorkstreamsConfig } from "../src/core/config.ts";
 import {
   extractInlineIssueKeys,
   listWorkstreams,
   parsePlanMarkdown,
   parseStatusTail,
   readTailUtf8,
-} from "../src/schema/parser.ts";
+} from "../src/core/schema/parser.ts";
 
 test("extractInlineIssueKeys captures Jira/GitHub keys and ignores internal ADR/TD IDs and links", () => {
   const sample = [

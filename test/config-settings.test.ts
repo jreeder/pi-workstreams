@@ -13,10 +13,10 @@ import {
   isValidShortcutSpec,
   loadWorkstreamUserSettings,
   saveProjectWorkstreamsRoot,
-} from "../src/config.ts";
+} from "../src/core/config.ts";
 import workstreamsExtension from "../src/index.ts";
-import { listWorkstreams } from "../src/schema/parser.ts";
-import { createWorkstream } from "../src/schema/writer.ts";
+import { listWorkstreams } from "../src/core/schema/parser.ts";
+import { createWorkstream } from "../src/core/schema/writer.ts";
 import { renderWorkstreamWidgetLines } from "../src/ui/widget.ts";
 
 const plainTheme = {

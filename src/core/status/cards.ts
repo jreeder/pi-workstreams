@@ -1,0 +1,162 @@
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { isProcessAlive } from "./process.ts";
+
+export const STATUS_CARD_FORMAT_VERSION = 1;
+
+/** `attention` means the session is blocked until the user answers a prompt. */
+export type SessionStatus = "working" | "idle" | "attention" | "error";
+
+export interface WaitingFor {
+  kind: string;
+  title?: string;
+  /** Epoch ms. */
+  since: number;
+}
+
+/**
+ * One live Pi session, stored as `<dir>/<id>.json` and written only by that
+ * session. Field names follow pi-king's session-status format where they mean
+ * the same thing.
+ */
+export interface StatusCard {
+  formatVersion: typeof STATUS_CARD_FORMAT_VERSION;
+  id: string;
+  name?: string;
+  pid: number;
+  /** See `readProcessStart`. */
+  processStart?: string;
+  /** Epoch ms when the process started. */
+  startedAt: number;
+  /** Epoch ms of the last change to this card. */
+  lastActivity: number;
+  status: SessionStatus;
+  /** First line of the prompt that started the latest run. */
+  activity?: string;
+  waitingFor?: WaitingFor;
+  cwd: string;
+  branch?: string;
+  model?: string;
+  sessionFile?: string;
+  /** Workstreams root directory. */
+  root: string;
+  workstream: string;
+  sideAgentId?: string;
+}
+
+/** A card as read back: `exited` when its process is gone. */
+export interface ListedStatusCard extends Omit<StatusCard, "status"> {
+  status: SessionStatus | "exited";
+}
+
+export interface StatusCardStoreOptions {
+  dir?: string;
+  isAlive?: (pid: number, processStart?: string) => boolean;
+  now?: () => number;
+}
+
+/**
+ * Every session and the dashboard must agree on this path, so it does not
+ * follow the per-process PI_CODING_AGENT_DIR. PI_WS_STATUS_DIR is for tests
+ * and sandboxes, and must then be set for every participant.
+ */
+export function getDefaultStatusDir(): string {
+  return process.env.PI_WS_STATUS_DIR?.trim() || join(homedir(), ".pi", "ws", "status");
+}
+
+function parseCard(raw: string): StatusCard | null {
+  let card: Partial<StatusCard> | null;
+  try {
+    card = JSON.parse(raw) as Partial<StatusCard> | null;
+  } catch {
+    return null;
+  }
+  const valid =
+    card?.formatVersion === STATUS_CARD_FORMAT_VERSION &&
+    typeof card.id === "string" &&
+    typeof card.pid === "number" &&
+    typeof card.startedAt === "number" &&
+    typeof card.lastActivity === "number" &&
+    typeof card.status === "string" &&
+    typeof card.cwd === "string" &&
+    typeof card.root === "string" &&
+    typeof card.workstream === "string";
+  return valid ? (card as StatusCard) : null;
+}
+
+export class StatusCardStore {
+  readonly dir: string;
+  private readonly isAlive: (pid: number, processStart?: string) => boolean;
+  private readonly now: () => number;
+
+  constructor(options: StatusCardStoreOptions = {}) {
+    this.dir = options.dir ?? getDefaultStatusDir();
+    this.isAlive = options.isAlive ?? isProcessAlive;
+    this.now = options.now ?? Date.now;
+  }
+
+  private pathFor(id: string): string {
+    return join(this.dir, `${encodeURIComponent(id)}.json`);
+  }
+
+  /** Best effort: a session must keep working when its card can't be written. */
+  write(card: Omit<StatusCard, "formatVersion" | "lastActivity">): void {
+    const full: StatusCard = {
+      ...card,
+      formatVersion: STATUS_CARD_FORMAT_VERSION,
+      lastActivity: this.now(),
+    };
+    const path = this.pathFor(card.id);
+    const tmpPath = `${path}.${process.pid}.tmp`;
+    try {
+      mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+      writeFileSync(tmpPath, `${JSON.stringify(full, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+      renameSync(tmpPath, path);
+    } catch {
+      this.removeFile(tmpPath);
+    }
+  }
+
+  remove(id: string): void {
+    this.removeFile(this.pathFor(id));
+  }
+
+  private removeFile(path: string): void {
+    try {
+      rmSync(path, { force: true });
+    } catch {
+      // Best effort, as in write()
+    }
+  }
+
+  /** All readable cards, oldest process first. Crashed sessions are listed as `exited`. */
+  list(): ListedStatusCard[] {
+    let files: string[];
+    try {
+      files = readdirSync(this.dir).filter((f) => f.endsWith(".json"));
+    } catch {
+      return [];
+    }
+    const cards: ListedStatusCard[] = [];
+    for (const file of files) {
+      let raw: string;
+      try {
+        raw = readFileSync(join(this.dir, file), "utf8");
+      } catch {
+        continue; // Its session exited between readdir and read
+      }
+      const card = parseCard(raw);
+      if (!card) continue;
+      cards.push(this.isAlive(card.pid, card.processStart) ? card : { ...card, status: "exited" });
+    }
+    return cards.sort((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id));
+  }
+
+  /** Delete cards of sessions that crashed and have not changed for `maxAgeMs`. */
+  pruneExited(maxAgeMs: number): void {
+    for (const card of this.list()) {
+      if (card.status === "exited" && this.now() - card.lastActivity > maxAgeMs) this.remove(card.id);
+    }
+  }
+}

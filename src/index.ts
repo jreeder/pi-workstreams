@@ -1,23 +1,25 @@
 import { resolve } from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { withFileMutationQueue, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { KeyId } from "@earendil-works/pi-tui";
 import { registerWorkstreamCommands } from "./commands.ts";
 import {
   formatShortcutHint,
   loadWorkstreamUserSettings,
-} from "./config.ts";
+} from "./core/config.ts";
+import { setHostMutationRunner } from "./core/schema/writer.ts";
 import {
   suggestWorkstreamForWorkspace,
   WorkstreamSessionStore,
 } from "./state/session.ts";
 import { registerWorkstreamTool } from "./tools.ts";
-import type { IssueTrackerAdapter } from "./trackers/types.ts";
+import type { IssueTrackerAdapter } from "./core/trackers/types.ts";
 import { openWorkstreamDashboard } from "./ui/overlay.ts";
 import { registerWorkstreamEntryRenderers } from "./ui/renderers.ts";
 import { applyWorkstreamStatusAndTitle } from "./ui/status.ts";
 import { WorkstreamWidgetController } from "./ui/widget.ts";
 
 export default function workstreamsExtension(pi: ExtensionAPI): void {
+  setHostMutationRunner(withFileMutationQueue);
   const userSettings = loadWorkstreamUserSettings();
   const dashboardShortcutHint = formatShortcutHint(userSettings.shortcuts.dashboard);
   const toggleWidgetShortcutHint = formatShortcutHint(userSettings.shortcuts.toggleWidget);
@@ -88,6 +90,7 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
     currentCtx = ctx;
     store.discover(ctx.cwd);
     store.reconstructFromBranch(ctx);
+    store.pruneExitedCards();
 
     // Apply CLI --workstream flag on initial startup if not already bound
     const flagSlug = pi.getFlag("workstream");
@@ -156,6 +159,7 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
   // `pi-context` follow-up) so the model regains workstream awareness immediately.
   pi.on("before_agent_start", async (event, ctx) => {
     currentCtx = ctx;
+    if (event.messageType === "user") store.setActivity(event.prompt);
     const isPiContextContinuation =
       event.messageType === "custom" &&
       event.message?.customType === "pi-context";
@@ -163,6 +167,32 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
     const notice = store.consumePendingTailNotice();
     if (!notice) return undefined;
     return { message: notice };
+  });
+
+  // Status card: what this session is doing, for dashboards in other processes
+  let lastRunFailed = false;
+  pi.on("agent_start", async () => {
+    store.setRunState("working");
+  });
+  pi.on("agent_end", async (event) => {
+    const lastAssistant = event.messages.findLast((m) => m.role === "assistant");
+    lastRunFailed = lastAssistant?.stopReason === "error";
+  });
+  // Not agent_end: Pi can still retry or compact and continue after it.
+  pi.on("agent_settled", async () => {
+    store.setRunState(lastRunFailed ? "error" : "idle");
+  });
+  pi.on("ui_prompt_start", async (event) => {
+    store.startWaiting(event);
+  });
+  pi.on("ui_prompt_end", async () => {
+    store.stopWaiting();
+  });
+  pi.on("session_info_changed", async (_event, ctx) => {
+    store.setSessionContext(ctx);
+  });
+  pi.on("model_select", async (_event, ctx) => {
+    store.setSessionContext(ctx);
   });
 
   // Auto-refresh workstream state when built-in edit/write modifies files
@@ -179,19 +209,7 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
 }
 
 // Re-export core types & helpers for programmatic consumers and tests
-export * from "./config.ts";
-export * from "./schema/frontmatter.ts";
-export * from "./schema/model.ts";
-export * from "./schema/parser.ts";
-export * from "./schema/validator.ts";
-export * from "./schema/writer.ts";
-export * from "./state/presence.ts";
+export * from "./core/index.ts";
 export * from "./state/session.ts";
-export * from "./trackers/cache.ts";
-export * from "./trackers/github.ts";
-export * from "./trackers/gitlab.ts";
-export * from "./trackers/mcp-bridge.ts";
-export * from "./trackers/registry.ts";
-export * from "./trackers/types.ts";
 export { renderProgressBar, renderWorkstreamWidgetLines, WorkstreamWidgetController } from "./ui/widget.ts";
 export { formatFooterBadge, formatTerminalTitle } from "./ui/status.ts";

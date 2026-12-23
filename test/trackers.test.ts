@@ -3,16 +3,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { buildDefaultConfigForRoot } from "../src/config.ts";
-import { findWorkstreamBySlug } from "../src/schema/parser.ts";
+import { buildDefaultConfigForRoot } from "../src/core/config.ts";
+import { findWorkstreamBySlug } from "../src/core/schema/parser.ts";
 import {
   createWorkstream,
   importRemoteChildrenToWorkstream,
   reconcileRemoteDoneTasks,
-} from "../src/schema/writer.ts";
-import { TrackerCache } from "../src/trackers/cache.ts";
-import { TrackerRegistry } from "../src/trackers/registry.ts";
-import { draftStatusComment, type TrackerRuntime } from "../src/trackers/types.ts";
+} from "../src/core/schema/writer.ts";
+import { TrackerCache } from "../src/core/trackers/cache.ts";
+import { TrackerRegistry } from "../src/core/trackers/registry.ts";
+import { draftStatusComment, type TrackerRuntime } from "../src/core/trackers/types.ts";
 
 test("Jira MCP bridge adapter pulls epic + children and detects local/remote drift", async () => {
   const workspace = mkdtempSync(join(tmpdir(), "pi-ws-tracker-"));

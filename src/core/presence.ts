@@ -1,15 +1,7 @@
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  statSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import type { Workstream } from "../schema/model.ts";
+import type { Workstream } from "./schema/model.ts";
+import { StatusCardStore, type ListedStatusCard } from "./status/cards.ts";
 
 export interface PresenceEntry {
   sessionId: string;
@@ -28,22 +20,9 @@ export interface PresenceEntry {
   updatedAt: string;
 }
 
-interface PresenceFile {
-  version: 1;
-  sessions: Record<string, PresenceEntry>;
-}
-
-export interface PresenceRegistryOptions {
-  presencePath?: string;
-  staleMs?: number;
-  isPidAlive?: (pid: number) => boolean;
-  now?: () => number;
-}
-
 export interface ListPresenceOptions {
   workstreams?: Workstream[];
   cwdForSideAgents?: string;
-  pruneDisk?: boolean;
 }
 
 interface SideAgentRecordLite {
@@ -66,60 +45,8 @@ interface SideAgentRegistryFileLite {
 
 const TERMINAL_SIDE_AGENT_STATUSES = new Set(["done", "failed", "crashed"]);
 
-export function getDefaultPresencePath(): string {
-  return join(homedir(), ".pi", "agent", "workstream-presence.json");
-}
-
-export function defaultIsPidAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException | undefined)?.code;
-    // EPERM means the process exists but belongs to another user
-    return code === "EPERM";
-  }
-}
-
 function isPlainRecord(val: unknown): val is Record<string, unknown> {
   return Boolean(val) && Object.prototype.toString.call(val) === "[object Object]";
-}
-
-function loadPresenceFile(filePath: string): PresenceFile {
-  if (!existsSync(filePath)) {
-    return { version: 1, sessions: {} };
-  }
-  try {
-    const parsed = JSON.parse(readFileSync(filePath, "utf8")) as Partial<PresenceFile>;
-    if (parsed?.version === 1 && isPlainRecord(parsed.sessions)) {
-      return { version: 1, sessions: parsed.sessions as Record<string, PresenceEntry> };
-    }
-  } catch {
-    // Corrupted file; start clean
-  }
-  return { version: 1, sessions: {} };
-}
-
-function savePresenceFileAtomic(filePath: string, data: PresenceFile): void {
-  try {
-    mkdirSync(dirname(filePath), { recursive: true });
-    const serialized = `${JSON.stringify(data, null, 2)}\n`;
-    const tmpPath = `${filePath}.${process.pid}.${Math.random().toString(16).slice(2, 8)}.tmp`;
-    writeFileSync(tmpPath, serialized, "utf8");
-    try {
-      renameSync(tmpPath, filePath);
-    } catch {
-      writeFileSync(filePath, serialized, "utf8");
-      try {
-        unlinkSync(tmpPath);
-      } catch {
-        // ignore
-      }
-    }
-  } catch {
-    // Best-effort presence write
-  }
 }
 
 function findSideAgentsRegistryPath(startDir: string): string | null {
@@ -225,110 +152,51 @@ function loadSideAgentPresenceEntries(
   return out;
 }
 
+function cardToPresenceEntry(card: ListedStatusCard): PresenceEntry {
+  return {
+    sessionId: card.id,
+    pid: card.pid,
+    root: card.root,
+    slug: card.workstream,
+    cwd: card.cwd,
+    branch: card.branch,
+    sessionName: card.name,
+    kind: card.sideAgentId ? "side-agent" : "session",
+    sideAgentId: card.sideAgentId,
+    status: card.status,
+    startedAt: new Date(card.startedAt).toISOString(),
+    updatedAt: new Date(card.lastActivity).toISOString(),
+  };
+}
+
+/** Live sessions and pi-side-agents per workstream, for one workstreams root. */
 export class WorkstreamPresenceRegistry {
-  private readonly presencePath: string;
-  private readonly staleMs: number;
-  private readonly isPidAlive: (pid: number) => boolean;
-  private readonly now: () => number;
+  readonly cards: StatusCardStore;
 
-  constructor(options: PresenceRegistryOptions = {}) {
-    this.presencePath = options.presencePath ?? getDefaultPresencePath();
-    this.staleMs = options.staleMs ?? 5 * 60 * 1000;
-    this.isPidAlive = options.isPidAlive ?? defaultIsPidAlive;
-    this.now = options.now ?? (() => Date.now());
-  }
-
-  getPath(): string {
-    return this.presencePath;
-  }
-
-  private isEntryLive(entry: PresenceEntry, nowMs: number): boolean {
-    if (!entry.sessionId || !entry.slug || !entry.root) return false;
-    if (!this.isPidAlive(entry.pid)) return false;
-    const updatedMs = Date.parse(entry.updatedAt);
-    if (Number.isFinite(updatedMs) && nowMs - updatedMs > this.staleMs) {
-      return false;
-    }
-    return true;
-  }
-
-  private pruneInPlace(data: PresenceFile, nowMs: number): boolean {
-    let changed = false;
-    for (const [id, entry] of Object.entries(data.sessions)) {
-      if (!entry || !this.isEntryLive(entry, nowMs)) {
-        delete data.sessions[id];
-        changed = true;
-      }
-    }
-    return changed;
-  }
-
-  upsert(
-    entry: Omit<PresenceEntry, "startedAt" | "updatedAt"> & {
-      startedAt?: string;
-      updatedAt?: string;
-    },
-  ): PresenceEntry {
-    const nowMs = this.now();
-    const nowIso = new Date(nowMs).toISOString();
-    const data = loadPresenceFile(this.presencePath);
-    this.pruneInPlace(data, nowMs);
-
-    const existing = data.sessions[entry.sessionId];
-    const normalized: PresenceEntry = {
-      ...entry,
-      root: resolve(entry.root),
-      cwd: resolve(entry.cwd),
-      startedAt: entry.startedAt ?? existing?.startedAt ?? nowIso,
-      updatedAt: entry.updatedAt ?? nowIso,
-    };
-    data.sessions[entry.sessionId] = normalized;
-    savePresenceFileAtomic(this.presencePath, data);
-    return normalized;
-  }
-
-  remove(sessionId: string): void {
-    if (!sessionId) return;
-    const data = loadPresenceFile(this.presencePath);
-    const pruned = this.pruneInPlace(data, this.now());
-    const hadEntry = Object.prototype.hasOwnProperty.call(data.sessions, sessionId);
-    if (hadEntry) {
-      delete data.sessions[sessionId];
-    }
-    if (hadEntry || pruned) {
-      savePresenceFileAtomic(this.presencePath, data);
-    }
+  constructor(cards: StatusCardStore = new StatusCardStore()) {
+    this.cards = cards;
   }
 
   listForRoot(root: string, options: ListPresenceOptions = {}): PresenceEntry[] {
     const resolvedRoot = resolve(root);
-    const nowMs = this.now();
-    const nowIso = new Date(nowMs).toISOString();
-    const data = loadPresenceFile(this.presencePath);
-    const pruned = this.pruneInPlace(data, nowMs);
-    if (pruned && options.pruneDisk !== false && existsSync(this.presencePath)) {
-      savePresenceFileAtomic(this.presencePath, data);
-    }
-
     const entries: PresenceEntry[] = [];
     const seenSideAgentIds = new Set<string>();
     const seenSessionIds = new Set<string>();
 
-    for (const entry of Object.values(data.sessions)) {
-      if (resolve(entry.root) !== resolvedRoot) continue;
-      entries.push(entry);
-      seenSessionIds.add(entry.sessionId);
-      if (entry.sideAgentId) seenSideAgentIds.add(entry.sideAgentId);
+    for (const card of this.cards.list()) {
+      if (card.status === "exited" || resolve(card.root) !== resolvedRoot) continue;
+      entries.push(cardToPresenceEntry(card));
+      seenSessionIds.add(card.id);
+      if (card.sideAgentId) seenSideAgentIds.add(card.sideAgentId);
     }
 
-    const searchBase = options.cwdForSideAgents ?? dirname(resolvedRoot);
     const sideEntries = loadSideAgentPresenceEntries(
       resolvedRoot,
       options.workstreams,
-      searchBase,
+      options.cwdForSideAgents ?? dirname(resolvedRoot),
       seenSideAgentIds,
       seenSessionIds,
-      nowIso,
+      new Date().toISOString(),
     );
     entries.push(...sideEntries);
     entries.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
@@ -355,6 +223,7 @@ export function formatPresenceLabel(entry: PresenceEntry, currentSessionId?: str
   } else {
     const name = entry.sessionName?.trim() || `pid:${entry.pid}`;
     parts.push(isSelf ? `${name} (this)` : name);
+    if (!isSelf && entry.status && entry.status !== "idle") parts.push(`[${entry.status}]`);
   }
   if (entry.branch) {
     parts.push(`@${entry.branch}`);

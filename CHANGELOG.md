@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Replaced the shared `~/.pi/agent/workstream-presence.json` with one status card per session in `~/.pi/ws/status/`, so concurrent sessions no longer overwrite each other's entries. Cards add session state (`working`, `idle`, `attention`, `error`), and `/ws` and `/ws who` show it for other sessions. The old file is no longer read and can be deleted. Restart running sessions after updating, because old and new versions don't see each other.
+- Moved config, schema, tracker, and presence code to `src/core/`, which loads without Pi.
+
 ### Fixed
 
 - Dialogs that wait for the user (archive, migrate, publish, issue creation, text prompts, pickers, and the `/ws` dashboard) now emit `herdr:blocked` on `pi.events`, so herdr's pi integration shows the session as blocked until they are answered.
