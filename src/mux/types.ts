@@ -1,10 +1,10 @@
-export type SessionManagerKind = "tmux" | "herdr";
+export type SessionManagerKind = "tmux" | "herdr" | "rex";
 
 export interface Target {
   manager: SessionManagerKind;
-  /** The tmux window id or herdr tab id. */
+  /** The tmux window id, herdr tab id, or Rex window id. */
   id: string;
-  /** Name of the tmux session or herdr workspace that holds it. */
+  /** Name of the tmux session, herdr workspace, or Rex session that holds it. */
   session: string;
   /** Without it, the active pane is shown. */
   pane?: string;
@@ -20,7 +20,7 @@ export interface ManagedWindow extends Target {
 
 export interface OpenWindowInput {
   cwd: string;
-  /** For a new tmux session or herdr workspace, if the project has none. */
+  /** For a new session or workspace, if the project has none. */
   sessionName: string;
   root: string;
   slug: string;

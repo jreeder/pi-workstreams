@@ -259,11 +259,11 @@ export function loadStartPrompt(agentDir: string = getAgentConfigDir()): string 
 }
 
 /** Where new sessions open. Undefined means the session manager that the caller runs in. */
-export function loadSessionManager(agentDir: string = getAgentConfigDir()): "tmux" | "herdr" | undefined {
+export function loadSessionManager(agentDir: string = getAgentConfigDir()): "tmux" | "herdr" | "rex" | undefined {
   const manager = extractSettingsBlock(join(agentDir, "settings.json"))?.sessionManager ?? "auto";
   if (manager === "auto") return undefined;
-  if (manager === "tmux" || manager === "herdr") return manager;
-  throw new Error('"workstreams.sessionManager" in settings.json must be "auto", "tmux" or "herdr".');
+  if (manager === "tmux" || manager === "herdr" || manager === "rex") return manager;
+  throw new Error('"workstreams.sessionManager" in settings.json must be "auto", "tmux", "herdr" or "rex".');
 }
 
 /** Whether to put the `ws` shell command on PATH. Read only from the user's own settings. */

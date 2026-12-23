@@ -10,8 +10,9 @@ const USAGE = `Usage: ws
 
 ws shows the workstreams and Pi sessions of every project on this machine.
 
-ws start opens a Pi session for a workstream, in the tmux session or herdr
-workspace of this folder. If it is already running, it goes to it.
+ws start opens a Pi session for a workstream, in the tmux session,
+herdr workspace or Rex session of this folder. If it is already running, it
+goes to it.
 
   -d, --detach  Leave it in the background
   -h, --help    Show this help`;

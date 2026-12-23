@@ -151,7 +151,7 @@ class Dashboard {
       const target = row.window ?? (row.pid === undefined ? undefined : findPaneOfProcess(row.pid));
       if (target) this.show(target);
       else if (row.pid === undefined) this.message = `${row.slug} has no session. Press o to start one.`;
-      else this.message = `${row.slug} runs outside tmux and herdr (pid ${row.pid}), so it can't be shown from here.`;
+      else this.message = `${row.slug} runs outside tmux, herdr and Rex (pid ${row.pid}), so it can't be shown from here.`;
     } catch (err) {
       this.message = errorText(err);
     }

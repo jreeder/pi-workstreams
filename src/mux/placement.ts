@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 
 export interface Placement {
-  /** The tmux session or herdr workspace. */
+  /** The tmux session, herdr workspace, or Rex session. */
   id: string;
   folder: string;
   /** This process runs in it. */

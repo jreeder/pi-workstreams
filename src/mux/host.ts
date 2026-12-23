@@ -29,12 +29,13 @@ function identify(command: string): SessionManagerKind | undefined {
   const name = basename(command); // Linux shows the tmux server as "tmux: server"
   if (/^tmux\b/.test(name)) return "tmux";
   if (/^herdr\b/.test(name)) return "herdr";
+  if (/^rex$/i.test(name)) return "rex";
   return undefined;
 }
 
 /**
  * Finds the innermost session manager around a process, from its parents.
- * Environment variables can't tell: tmux in herdr has those of both.
+ * Environment variables can't tell: tmux in herdr and herdr in Rex have those of both.
  */
 export function findHost(pid: number = process.pid, processes: ProcessInfo[] = readProcesses()): ProcessHost {
   const byPid = new Map(processes.map((p) => [p.pid, p]));

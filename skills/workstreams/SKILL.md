@@ -27,7 +27,7 @@ Use the `workstream` tool to keep workstream documentation canonical, structured
    - `sync` — reconcile `lifecycle`, `current_phase`, `updated`, `Phase Overview`, and `active/README.md` across files after milestones.
    - `validate` — check for format or cross-file drift.
    - `archive` — move `active/<slug>` to `completed/<slug>` once formally complete.
-   - `start` — open a workstream in its own Pi session, in a tmux window or herdr tab next to this one. Use it only when the user asks for a new session.
+   - `start` — open a workstream in its own Pi session, in a tmux window, herdr tab or Rex window next to this one. Use it only when the user asks for a new session.
 4. **Hand over a new workstream to another session:** `create` with `bind: false`, then write the scope, decisions and tasks into its docs, passing its `slug` to each action. The new session sees only those docs and the task, not this conversation. Then `start` it with the task in `text`, or without `text` to have it pick up the next open task.
 5. **Stay scoped to the bound workstream:** In multi-worktree repos, modify only files inside the bound workstream directory (plus its single entry in `active/README.md`).
 6. **Issue tracker hygiene:** Remote sync is explicit. Use `link` to attach issue IDs, `pull` to inspect remote vs local status drift, `reconcile` to check off local `plan.md` tasks whose remote issues are Done and import unlinked Epic children, `publish` to post a reviewed milestone comment from `status.md`, and `create_issue` to spawn out-of-scope follow-ups.

@@ -39,9 +39,12 @@ async function makeProject(dir: string, slugs: string[]): Promise<ProjectWorkstr
   return { config, workstreams: listWorkstreams(config, { includeCompleted: false }) };
 }
 
-function tempDir(t: TestContext): string {
+function tempDir(t: TestContext, beforeRemove: (dir: string) => void = () => {}): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "ws-dash-")));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => {
+    beforeRemove(dir);
+    rmSync(dir, { recursive: true, force: true });
+  });
   return dir;
 }
 
@@ -106,7 +109,8 @@ test("projects are remembered until their workstreams folder is gone", async (t)
 });
 
 test("from the dashboard, a session starts with its own project's environment", { skip }, async (t) => {
-  const home = tempDir(t);
+  // Needs the socket in the folder to reach the server.
+  const home = tempDir(t, (dir) => run(dir, "tmux", "kill-server"));
   const folders = { here: join(home, "here"), there: join(home, "there") };
   await makeProject(folders.here, ["alpha"]);
   const there = await makeProject(folders.there, ["beta"]);
@@ -130,7 +134,6 @@ test("from the dashboard, a session starts with its own project's environment", 
   const { TMUX: _tmux, TMUX_PANE: _pane, PI_WS_STATUS_DIR: _status, ...baseEnv } = process.env;
   const env: NodeJS.ProcessEnv = { ...baseEnv, NODE_OPTIONS: "", HOME: home, TMUX_TMPDIR: home, PI_CODING_AGENT_DIR: agentDir };
   const run = (cwd: string, command: string, ...args: string[]) => spawnSync(command, args, { cwd, env, encoding: "utf8" });
-  t.after(() => run(home, "tmux", "kill-server"));
   // Remembers the other project, as a Pi session in it would.
   run(folders.there, process.execPath, cli, "start", "missing");
 
