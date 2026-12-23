@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -75,6 +75,30 @@ test("the innermost session manager is the host, whatever is around it", () => {
   assert.equal(hostOf("node", "zsh", "login", "/Applications/Rex.app/Contents/MacOS/rex").manager, "rex");
   assert.equal(hostOf("node", "zsh", "/usr/bin/login", "tmuxinator").manager, undefined);
   assert.deepEqual(hostOf("node", "bash", "herdr").pids, [10, 11]);
+});
+
+test("without tmux, listing sessions still works and a start says what is missing", async (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "ws-no-tmux-")));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  symlinkSync(process.execPath, join(bin, "node"));
+  symlinkSync(spawnSync("sh", ["-c", "command -v ps"], { encoding: "utf8" }).stdout.trim(), join(bin, "ps"));
+  const project = join(dir, "proj");
+  await createWorkstream(buildDefaultConfigForRoot(join(project, "workstreams"), project), { slug: "alpha" });
+  mkdirSync(join(dir, ".pi/agent"), { recursive: true });
+  writeFileSync(join(dir, ".pi/agent/settings.json"), JSON.stringify({ workstreams: { sessionManager: "tmux" } }));
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, args, { cwd: project, encoding: "utf8", env: { HOME: dir, PATH: bin, TMPDIR: dir } });
+
+  const mux = new URL("../src/mux/index.ts", import.meta.url).href;
+  const list = `import { listWorkstreamWindows } from "${mux}"; console.log(JSON.stringify(listWorkstreamWindows()));`;
+  const listed = run("--input-type=module", "-e", list);
+  assert.equal(listed.stdout.trim(), "[]", listed.stderr);
+
+  const started = run(cli, "start", "alpha", "-d");
+  assert.equal(started.status, 1);
+  assert.match(started.stderr, /tmux is not installed or not on PATH/);
 });
 
 test("the session manager setting accepts only known names", () => {
