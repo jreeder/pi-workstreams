@@ -7,8 +7,11 @@ function run(args: string[]): { ok: boolean; stdout: string; stderr: string } {
   // Without -u, tmux in a non-UTF-8 locale replaces tabs and non-ASCII characters in its output.
   const res = spawnSync("tmux", ["-u", ...args], { encoding: "utf8" });
   if (res.error) {
-    const missing = (res.error as NodeJS.ErrnoException).code === "ENOENT";
-    throw new Error(missing ? "tmux is not installed or not on PATH." : res.error.message);
+    // Not an exception, because sessions can also run in herdr, in Rex or in a plain terminal.
+    if ((res.error as NodeJS.ErrnoException).code === "ENOENT") {
+      return { ok: false, stdout: "", stderr: "tmux is not installed or not on PATH." };
+    }
+    throw res.error;
   }
   return { ok: res.status === 0, stdout: res.stdout, stderr: res.stderr.trim() };
 }
