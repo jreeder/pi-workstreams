@@ -15,6 +15,7 @@ import {
 } from "./state/session.ts";
 import { registerWorkstreamTool } from "./tools.ts";
 import type { IssueTrackerAdapter } from "./core/trackers/types.ts";
+import { openAllProjectsDashboard } from "./ui/all-projects.ts";
 import { openWorkstreamDashboard } from "./ui/overlay.ts";
 import { registerWorkstreamEntryRenderers } from "./ui/renderers.ts";
 import { applyWorkstreamStatusAndTitle } from "./ui/status.ts";
@@ -84,6 +85,15 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
         }
         widget.toggleExpanded();
       },
+    });
+  }
+
+  // Skipped if the user already gave this key to one of the others.
+  const { allProjects, dashboard, toggleWidget } = userSettings.shortcuts;
+  if (allProjects && allProjects !== dashboard && allProjects !== toggleWidget) {
+    pi.registerShortcut(allProjects as KeyId, {
+      description: "Open the dashboard of all projects",
+      handler: openAllProjectsDashboard,
     });
   }
 

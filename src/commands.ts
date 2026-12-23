@@ -16,12 +16,14 @@ import {
 import { formatPresenceLabel } from "./core/presence.ts";
 import type { WorkstreamSessionStore } from "./state/session.ts";
 import { draftStatusComment, type TrackerRuntime } from "./core/trackers/types.ts";
+import { openAllProjectsDashboard } from "./ui/all-projects.ts";
 import { archiveAndCleanUp, describeArchive } from "./ui/archive.ts";
 import { userDialogs } from "./ui/dialogs.ts";
 import { openWorkstreamDashboard } from "./ui/overlay.ts";
 import { startFromPi } from "./ui/start.ts";
 
 const SUBCOMMANDS: Array<{ value: string; description: string }> = [
+  { value: "all", description: "Open the dashboard of all projects on this machine" },
   { value: "use", description: "Bind session to a workstream slug" },
   { value: "start", description: "Open a workstream in its own Pi session: start <slug> [task]" },
   { value: "off", description: "Detach session from active workstream" },
@@ -72,7 +74,7 @@ function sendOrQueueAgentPrompt(pi: ExtensionAPI, ctx: ExtensionCommandContext, 
 
 export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSessionStore): void {
   pi.registerCommand("ws", {
-    description: "Workstream dashboard & commands (/ws [use|start|off|new|root|init|log|sync|lint|migrate|handoff|archive|link|pull|reconcile|publish|issue|who])",
+    description: "Workstream dashboard & commands (/ws [all|use|start|off|new|root|init|log|sync|lint|migrate|handoff|archive|link|pull|reconcile|publish|issue|who])",
     getArgumentCompletions(argumentPrefix: string): AutocompleteItem[] | null {
       const parts = argumentPrefix.split(/\s+/);
       const snap = store.getSnapshot();
@@ -128,6 +130,11 @@ export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSe
       const rest = spaceIdx === -1 ? "" : trimmed.slice(spaceIdx + 1).trim();
 
       switch (sub) {
+        case "all": {
+          await openAllProjectsDashboard(ctx);
+          return;
+        }
+
         case "root": {
           let rootInput = rest;
           if (!rootInput) {

@@ -5,7 +5,7 @@ import { runDashboard } from "../dashboard/app.ts";
 import { startInBackground, startWorkstream } from "../launch/start.ts";
 import { attachWindow } from "../mux/index.ts";
 
-const USAGE = `Usage: ws
+const USAGE = `Usage: ws [--once]
        ws start <slug> [task] [-d]
 
 ws shows the workstreams and Pi sessions of every project on this machine.
@@ -15,6 +15,7 @@ herdr workspace or Rex session of this folder. If it is already running, it
 goes to it.
 
   -d, --detach  Leave it in the background
+      --once    Quit the dashboard after switching to a session
   -h, --help    Show this help`;
 
 async function main(): Promise<void> {
@@ -22,6 +23,7 @@ async function main(): Promise<void> {
     allowPositionals: true,
     options: {
       detach: { type: "boolean", short: "d" },
+      once: { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -35,7 +37,7 @@ async function main(): Promise<void> {
   const [command, slug, ...task] = positionals;
   const interactive = process.stdin.isTTY === true && process.stdout.isTTY === true;
   if (command === undefined && interactive) {
-    await runDashboard();
+    await runDashboard({ once: values.once === true });
     process.exit(); // Don't wait for a session that is still starting
   }
   if (command !== "start" || !slug) throw new Error(USAGE);

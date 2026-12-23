@@ -30,6 +30,12 @@ class Dashboard {
   private timer: NodeJS.Timeout | undefined;
   private finish: () => void = () => {};
   private onScreen = false;
+  /** Quit after going to a session. For a dashboard opened from Pi, whose pane should show Pi again. */
+  private readonly once: boolean;
+
+  constructor(options: { once: boolean }) {
+    this.once = options.once;
+  }
 
   async run(): Promise<void> {
     const onInput = (chunk: string) => this.handleInput(chunk);
@@ -147,6 +153,7 @@ class Dashboard {
   }
 
   private goTo(row: DashboardRow): void {
+    if (this.once && row.pid === process.ppid) return this.finish(); // The Pi session underneath
     try {
       const target = row.window ?? (row.pid === undefined ? undefined : findPaneOfProcess(row.pid));
       if (target) this.show(target);
@@ -158,7 +165,10 @@ class Dashboard {
   }
 
   private show(target: Target): void {
-    if (switchToWindow(target)) return;
+    if (switchToWindow(target)) {
+      if (this.once) this.finish();
+      return;
+    }
     this.leave();
     try {
       attachWindow(target); // Blocks until the user detaches
@@ -184,7 +194,7 @@ class Dashboard {
   }
 }
 
-/** Shows the workstreams and sessions of every project until the user quits. */
-export async function runDashboard(): Promise<void> {
-  await new Dashboard().run();
+/** Shows the workstreams and sessions of every project until the user quits, or with `once`, goes to a session. */
+export async function runDashboard(options: { once: boolean }): Promise<void> {
+  await new Dashboard(options).run();
 }
