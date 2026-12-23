@@ -161,6 +161,22 @@ To start Pi with other arguments, set the command in `~/.pi/agent/settings.json`
 { "workstreams": { "launchCommand": ["pi", "--model", "my-model"] } }
 ```
 
+## Worktrees
+
+A workstream can have its own git worktree in each repo it changes, so parallel sessions don't edit the same checkout. The agent decides which repos need one, or you tell it, for example "use worktrees for api and web". It calls the `workstream` tool with `action: "worktree"`:
+
+| Parameter | Meaning |
+| :--- | :--- |
+| `repos` | Repo folders, relative to the project folder. If one fails, the others are still created |
+| `branch` | Branch name, the same in every repo. Default: `ws/<slug>`. An existing branch is reused |
+| `base` | What a new branch starts from, such as `origin/main`. Default: the current commit of the repo's shared checkout. Nothing is fetched |
+
+- **Location:** `<project folder>/.worktrees/<slug>/<repo>`. The project folder doesn't have to be a git repo.
+- **Sessions:** Pi still starts in the project folder. A session bound to the workstream is told which worktrees exist and to change those repos only there. This is an instruction, not a block.
+- **Archiving** deletes the workstream's worktrees, including files ignored by git, such as `node_modules`. It keeps a worktree with uncommitted changes or a detached HEAD, and never deletes a branch.
+- **Not tracked:** worktrees in other places, such as ones the agent made with git.
+- **Not copied:** files that git doesn't track, such as `.env` and installed dependencies.
+
 ## Dashboard (`ws`)
 
 Run `ws` in a terminal to see the workstreams and Pi sessions of every project on the machine. Sessions that need you (a waiting dialog, an error, or a failed start) are at the top. The rest are grouped by project folder.

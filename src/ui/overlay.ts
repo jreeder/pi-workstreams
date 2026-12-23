@@ -18,7 +18,6 @@ import type { RemoteIssue, TrackerDrift, Workstream, WorkstreamTask } from "../c
 import { countWarningOrErrorDrift } from "../core/schema/validator.ts";
 import {
   appendStatusLog,
-  archiveWorkstream,
   createWorkstream,
   importRemoteChildrenToWorkstream,
   initWorkstreamsRoot,
@@ -34,6 +33,7 @@ import {
   draftStatusComment,
   type TrackerRuntime,
 } from "../core/trackers/types.ts";
+import { archiveAndCleanUp, describeArchive } from "./archive.ts";
 import { userDialogs } from "./dialogs.ts";
 import { startFromPi } from "./start.ts";
 import { renderProgressBar } from "./widget.ts";
@@ -1340,16 +1340,11 @@ export async function openWorkstreamDashboard(
       if (!snap.config || !ws) return;
       const ok = await dialogs.confirm(
         `Archive '${ws.slug}'?`,
-        `Moves active/${ws.slug} -> completed/${ws.slug} and removes it from active/README.md.`,
+        describeArchive(snap.config, ws),
       );
       if (!ok) return;
-      await archiveWorkstream(snap.config, ws);
-      if (snap.boundSlug === ws.slug) {
-        store.bind(pi, null);
-      } else {
-        store.refreshFromDisk(true);
-      }
-      ctx.ui.notify(`Archived '${ws.slug}'`, "info");
+      const { outcome } = await archiveAndCleanUp(pi, store, snap.config, ws);
+      ctx.ui.notify(outcome, "info");
       return;
     }
 

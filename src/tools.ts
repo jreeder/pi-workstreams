@@ -16,7 +16,6 @@ import {
   addPhaseToPlan,
   addTaskToPlan,
   appendStatusLog,
-  archiveWorkstream,
   createWorkstream,
   importRemoteChildrenToWorkstream,
   initWorkstreamsRoot,
@@ -35,6 +34,8 @@ import {
   type ToolCallResult,
   type TrackerRuntime,
 } from "./core/trackers/types.ts";
+import { createWorktrees, formatWorktree, listWorktrees, type WorkstreamWorktree } from "./core/worktrees.ts";
+import { archiveAndCleanUp, describeArchive } from "./ui/archive.ts";
 import { userDialogs } from "./ui/dialogs.ts";
 import { wasStartedByAgent } from "./launch/environment.ts";
 import { handOffWorkstream } from "./ui/start.ts";
@@ -55,6 +56,7 @@ const WORKSTREAM_ACTIONS = [
   "migrate",
   "archive",
   "start",
+  "worktree",
   "link",
   "pull",
   "reconcile",
@@ -68,7 +70,7 @@ const LINK_ROLES = ["epic", "tracks", "blocks", "related", "child"] as const;
 export const WorkstreamToolParams = Type.Object({
   action: StringEnum(WORKSTREAM_ACTIONS, {
     description:
-      "Action to perform: list, inspect, select, create, add_phase, add_task, check, log, handoff, sync, validate, migrate, archive, start, link, pull, reconcile, publish, create_issue.",
+      "Action to perform: list, inspect, select, create, add_phase, add_task, check, log, handoff, sync, validate, migrate, archive, start, worktree, link, pull, reconcile, publish, create_issue.",
   }),
   slug: Type.Optional(
     Type.String({
@@ -142,6 +144,19 @@ export const WorkstreamToolParams = Type.Object({
     Type.Boolean({
       description:
         "For action='publish': set true to actually post the comment remotely (false/omitted returns the drafted preview).",
+    }),
+  ),
+  repos: Type.Optional(
+    Type.Array(Type.String(), {
+      description: "For action='worktree': every repo that needs one, as folders relative to the project folder.",
+    }),
+  ),
+  branch: Type.Optional(
+    Type.String({ description: "For action='worktree': branch name, the same in every repo (default 'ws/<slug>')." }),
+  ),
+  base: Type.Optional(
+    Type.String({
+      description: "For action='worktree': what a new branch starts from, such as 'origin/main' (default: the repo's current commit).",
     }),
   ),
   root: Type.Optional(
@@ -252,6 +267,7 @@ function resolveTargetWorkstream(
 
 function formatInspectReport(
   ws: Workstream,
+  worktrees: WorkstreamWorktree[],
   cachedIssues: ReadonlyMap<string, RemoteIssue>,
   presence: PresenceEntry[] = [],
   currentSessionId: string | null = null,
@@ -272,6 +288,7 @@ function formatInspectReport(
     const formatted = presence.map((p) => formatPresenceLabel(p, currentSessionId)).join(", ");
     lines.push(`- **Active Sessions (${presence.length}):** ${formatted}`);
   }
+  if (worktrees.length > 0) lines.push("- **Worktrees:**", ...worktrees.map((w) => `  - ${formatWorktree(w)}`));
 
   if (ws.tracker || ws.links.length > 0 || ws.inlineIssueKeys.length > 0) {
     const ids = collectWorkstreamIssueIds(ws);
@@ -334,13 +351,14 @@ export function registerWorkstreamTool(pi: ExtensionAPI, store: WorkstreamSessio
     name: "workstream",
     label: "Workstream",
     description:
-      "Inspect, create, bind, track progress, log status, sync docs, validate, archive, start in a new Pi session, and link issue-tracker tickets for local project workstreams.",
+      "Inspect, create, bind, track progress, log status, sync docs, validate, archive, start in a new Pi session, create git worktrees, and link issue-tracker tickets for local project workstreams.",
     promptSnippet:
-      "Manage local project workstreams (list, inspect, select, create, check tasks, log status, handoff, sync, validate, archive, start in a new session, tracker link/pull/publish)",
+      "Manage local project workstreams (list, inspect, select, create, check tasks, log status, handoff, sync, validate, archive, start in a new session, git worktrees, tracker link/pull/publish)",
     promptGuidelines: [
       "Use the `workstream` tool (`inspect`) before reading huge status.md logs directly.",
       "Use `workstream` (`create`, `add_phase`, `add_task`, `check`, `log`, `handoff`, `sync`) to maintain canonical workstream/v1 Markdown formatting and avoid cross-file drift.",
       "Use `workstream` `start` only when the user asks for a new session. To hand over a new workstream: `create` with bind=false, write its context and plan (pass its `slug`), then `start` with the task in `text`.",
+      "Create git worktrees for a workstream with `workstream` `worktree`, not with git, so that other sessions find them and `archive` removes them. Pass every repo you will change in `repos`.",
       "Keep `todo` for immediate turn-level steps and `workstream` for durable multi-session workstream phases and gates.",
     ],
     parameters: WorkstreamToolParams,
@@ -422,10 +440,10 @@ export function registerWorkstreamTool(pi: ExtensionAPI, store: WorkstreamSessio
         }
 
         case "inspect": {
-          const { ws } = resolveTargetWorkstream(store, params.slug);
+          const { config, ws } = resolveTargetWorkstream(store, params.slug);
           const cached = store.trackers.cache.getAllForRoot(ws.root);
           const presence = store.getPresenceBySlug().get(ws.slug) ?? [];
-          const report = formatInspectReport(ws, cached, presence, store.getCurrentSessionId());
+          const report = formatInspectReport(ws, listWorktrees(config, ws.slug), cached, presence, store.getCurrentSessionId());
           return {
             content: [{ type: "text", text: report }],
             details: {
@@ -739,7 +757,7 @@ export function registerWorkstreamTool(pi: ExtensionAPI, store: WorkstreamSessio
           if (ctx.hasUI) {
             const ok = await dialogs.confirm(
               `Archive workstream '${ws.slug}'?`,
-              `Moves active/${ws.slug} -> completed/${ws.slug} and removes it from active/README.md.`,
+              describeArchive(config, ws),
             );
             if (!ok) {
               return {
@@ -748,14 +766,9 @@ export function registerWorkstreamTool(pi: ExtensionAPI, store: WorkstreamSessio
               };
             }
           }
-          const archived = await archiveWorkstream(config, ws);
-          if (snap.boundSlug === ws.slug) {
-            store.bind(pi, null);
-          } else {
-            store.refreshFromDisk(true);
-          }
+          const { archived, outcome } = await archiveAndCleanUp(pi, store, config, ws);
           return {
-            content: [{ type: "text", text: `Archived \`${archived.slug}\` to ${archived.files.dir}.` }],
+            content: [{ type: "text", text: outcome }],
             details: {
               action: "archive",
               slug: archived.slug,
@@ -778,6 +791,33 @@ export function registerWorkstreamTool(pi: ExtensionAPI, store: WorkstreamSessio
           return {
             content: [{ type: "text", text: outcome }],
             details: { action: "start", slug: ws.slug, summary: outcome } satisfies WorkstreamToolDetails,
+          };
+        }
+
+        case "worktree": {
+          const { config, ws } = resolveTargetWorkstream(store, params.slug);
+          if (ws.dirState !== "active") throw new Error(`Workstream '${ws.slug}' is archived.`);
+          if (!params.repos?.length) throw new Error("`repos` is required for action='worktree'.");
+          const { worktrees, failures } = await createWorktrees(config, ws.slug, {
+            repos: params.repos,
+            branch: params.branch?.trim() || undefined,
+            base: params.base?.trim() || undefined,
+          });
+          const failed = failures.map((f) => `- ${f.repo}: ${f.reason}`);
+          if (worktrees.length === 0) throw new Error(`No worktree was created:\n${failed.join("\n")}`);
+          const lines = [
+            `Worktrees for '${ws.slug}'. Change these repos only here:`,
+            ...worktrees.map((w) => `- ${formatWorktree(w)}, ${w.origin}`),
+            ...(failed.length > 0 ? ["Failed:", ...failed] : []),
+          ];
+          return {
+            content: [{ type: "text", text: lines.join("\n") }],
+            details: {
+              action: "worktree",
+              slug: ws.slug,
+              summary: `${ws.slug} · ${worktrees.length} worktree(s)${failed.length > 0 ? `, ${failed.length} failed` : ""}`,
+              items: [...worktrees.map(formatWorktree), ...failed],
+            } satisfies WorkstreamToolDetails,
           };
         }
 

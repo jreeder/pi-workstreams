@@ -7,6 +7,7 @@ import { findWorkstreamBySlug, listWorkstreams } from "../core/schema/parser.ts"
 import type { SessionStatus, WaitingFor } from "../core/status/cards.ts";
 import { readProcessStart } from "../core/status/process.ts";
 import { TrackerRegistry } from "../core/trackers/registry.ts";
+import { formatWorktree, listWorktrees, type WorkstreamWorktree } from "../core/worktrees.ts";
 import {
   WorkstreamPresenceRegistry,
   type PresenceEntry,
@@ -37,7 +38,7 @@ export interface SessionStoreSnapshot {
 
 type StoreListener = (snapshot: SessionStoreSnapshot) => void;
 
-export function formatTailContextNotice(ws: Workstream): string {
+export function formatTailContextNotice(ws: Workstream, worktrees: WorkstreamWorktree[] = []): string {
   const phaseBit =
     ws.progress.totalPhases > 0
       ? `${ws.progress.completedPhases}/${ws.progress.totalPhases} phases`
@@ -58,6 +59,10 @@ export function formatTailContextNotice(ws: Workstream): string {
   }
   if (ws.nextAction) {
     lines.push(`Next action: ${ws.nextAction}`);
+  }
+  if (worktrees.length > 0) {
+    lines.push("Worktrees (change these repos only here, because other sessions use the shared checkouts):");
+    lines.push(...worktrees.map((w) => `- ${formatWorktree(w)}`));
   }
   lines.push(
     "Use the `workstream` tool (`inspect`, `check`, `log`, `handoff`, `sync`, `validate`) to keep workstream docs structured and in sync.",
@@ -492,7 +497,10 @@ export class WorkstreamSessionStore {
     if (!this.activeWorkstream) return null;
     return {
       customType: WORKSTREAM_CONTEXT_MESSAGE_TYPE,
-      content: formatTailContextNotice(this.activeWorkstream),
+      content: formatTailContextNotice(
+        this.activeWorkstream,
+        this.config ? listWorktrees(this.config, this.activeWorkstream.slug) : [],
+      ),
       display: false,
       details: { slug: this.activeWorkstream.slug, epochKey: pending.epochKey },
     };

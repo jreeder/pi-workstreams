@@ -19,3 +19,4 @@ export * from "./trackers/gitlab.ts";
 export * from "./trackers/mcp-bridge.ts";
 export * from "./trackers/registry.ts";
 export * from "./trackers/types.ts";
+export * from "./worktrees.ts";
