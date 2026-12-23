@@ -21,7 +21,11 @@
     "url": "https://github.com/jreeder/pi-workstreams/issues"
   },
   "homepage": "https://github.com/jreeder/pi-workstreams#readme",
+  "bin": {
+    "ws": "dist/cli/main.js"
+  },
   "files": [
+    "dist",
     "src",
     "templates",
     "skills",
@@ -38,6 +42,8 @@
     ]
   },
   "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
     "check": "tsc --noEmit",
     "test": "node --import ./test/register-pi-host.mjs --test test/*.test.ts"
   },

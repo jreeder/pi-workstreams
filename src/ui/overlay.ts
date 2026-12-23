@@ -35,6 +35,7 @@ import {
   type TrackerRuntime,
 } from "../core/trackers/types.ts";
 import { userDialogs } from "./dialogs.ts";
+import { startFromPi } from "./start.ts";
 import { renderProgressBar } from "./widget.ts";
 
 type ListScope = "active" | "completed";
@@ -50,6 +51,7 @@ type OverlayAction =
   | { type: "sync"; slug: string }
   | { type: "migrate"; slug: string }
   | { type: "archive"; slug: string }
+  | { type: "start"; slug: string }
   | { type: "pull"; slug: string }
   | { type: "publish"; slug: string }
   | { type: "create_issue"; slug: string }
@@ -735,6 +737,10 @@ export class WorkstreamDashboardComponent implements Component {
       this.done({ type: "archive", slug: ws.slug });
       return true;
     }
+    if (data === "o" && ws.dirState === "active") {
+      this.done({ type: "start", slug: ws.slug });
+      return true;
+    }
     const matched = map[data];
     if (matched) {
       this.done(matched);
@@ -860,6 +866,7 @@ export class WorkstreamDashboardComponent implements Component {
           ]
         : [
             theme.fg("accent", "⏎") + theme.fg("dim", ":bind"),
+            theme.fg("accent", "o") + theme.fg("dim", ":open"),
             theme.fg("accent", "Space") + theme.fg("dim", ":check"),
             theme.fg("accent", "←/→") + theme.fg("dim", ":pane"),
             theme.fg("accent", "1-5") + theme.fg("dim", ":tab"),
@@ -1343,6 +1350,13 @@ export async function openWorkstreamDashboard(
         store.refreshFromDisk(true);
       }
       ctx.ui.notify(`Archived '${ws.slug}'`, "info");
+      return;
+    }
+
+    case "start": {
+      const prompt = await dialogs.input(`First prompt for '${action.slug}' (optional):`, "");
+      if (prompt === undefined) return;
+      await startFromPi(ctx, action.slug, prompt.trim() || undefined);
       return;
     }
 

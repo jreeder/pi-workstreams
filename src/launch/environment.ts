@@ -1,0 +1,58 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+/** Describes the terminal or session a process runs in, so it is wrong in any other. */
+const PER_TERMINAL = [
+  /^(TMUX|TMUX_PANE|TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION|TERM_SESSION_ID|OSC7577_TOKEN)$/,
+  /^(HERDR|KITTY|WEZTERM|ITERM|GHOSTTY|ALACRITTY)_/,
+  /^(WINDOWID|VTE_VERSION|SHLVL|PWD|OLDPWD|_)$/,
+  /^PI_(SESSION_ID|SESSION_FILE|PROVIDER|MODEL|REASONING_LEVEL)$/,
+  /^PI_SIDE_/,
+];
+
+/** Set by tmux for the new window, so the script must not clear them. */
+const KEPT_FROM_TMUX = "TMUX|TMUX_PANE|TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION";
+
+function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`;
+}
+
+export function inheritableEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+  const inherited: Record<string, string> = {};
+  for (const [name, value] of Object.entries(env)) {
+    if (value === undefined || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) continue;
+    if (!PER_TERMINAL.some((pattern) => pattern.test(name))) inherited[name] = value;
+  }
+  return inherited;
+}
+
+export interface LaunchScript {
+  argv: string[];
+  /** Deletes the script. It deletes itself when it runs, so this is for launches that fail. */
+  discard(): void;
+}
+
+/**
+ * Wraps `argv` so that it runs with this process's environment, which includes
+ * what direnv loaded. A tmux server otherwise gives new windows the environment
+ * it was started with, possibly another project's. The values go through a
+ * private file because command-line arguments are visible to other users.
+ */
+export function createLaunchScript(argv: string[], env: NodeJS.ProcessEnv = process.env): LaunchScript {
+  const dir = join(homedir(), ".pi", "ws", "launch");
+  const path = join(dir, `${randomUUID()}.sh`);
+  const script = [
+    'rm -f -- "$0"',
+    "for name in $(env | sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p'); do",
+    `  case $name in ${KEPT_FROM_TMUX}) ;; *) unset "$name" ;; esac`,
+    "done",
+    ...Object.entries(inheritableEnv(env)).map(([name, value]) => `export ${name}=${shellQuote(value)}`),
+    'exec "$@"',
+    "",
+  ].join("\n");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeFileSync(path, script, { encoding: "utf8", mode: 0o600 });
+  return { argv: ["/bin/sh", path, ...argv], discard: () => rmSync(path, { force: true }) };
+}
