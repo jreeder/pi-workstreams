@@ -31,8 +31,8 @@ async function setup(t: TestContext, launch: string[] = []) {
     const args = process.argv.slice(2);
     if (args.includes("--crash")) { console.error("bad config"); process.exit(3); }
     writeFileSync(${JSON.stringify(startedFile)}, JSON.stringify({ args, cwd: process.cwd(), env: process.env }));
-    new StatusCardStore().write({ id: "lead", pid: process.pid, startedAt: Date.now(), status: "idle",
-      cwd: process.cwd(), root: ${JSON.stringify(root)}, workstream: "alpha" });
+    new StatusCardStore().write({ id: String(process.pid), pid: process.pid, startedAt: Date.now(), status: "idle",
+      cwd: process.cwd(), root: ${JSON.stringify(root)}, workstream: args[args.indexOf("--workstream") + 1] });
     setInterval(() => {}, 1000);`,
   );
   writeFileSync(
@@ -105,15 +105,40 @@ test("a new session gets the caller's environment, not the tmux server's or the 
   assert.deepEqual(readdirSync(launchDir), [], "The file with the environment must be gone");
 });
 
-test("the window opens in the caller's tmux session, or in one started in the project folder", { skip }, async (t) => {
-  const { wsFrom, ws, tmux, windows, workspace } = await setup(t);
+test("all workstreams of a project share its tmux session, wherever they are started from", { skip }, async (t) => {
+  const { ws, wsFrom, tmux, windows, workspace, root } = await setup(t);
+  await createWorkstream(buildDefaultConfigForRoot(root, workspace), { slug: "beta" });
   tmux("new-session", "-d", "-s", "project", "-c", workspace);
-  assert.match(ws("start", "alpha").stdout, /in tmux session project\./);
+  const otherProject = join(workspace, "..", "other-project");
+  mkdirSync(otherProject);
+  tmux("new-session", "-d", "-s", "other-project", "-c", otherProject);
+  const insideOtherProject = {
+    TMUX: tmux("display-message", "-p", "-t", "other-project:", "#{socket_path},#{pid},0").stdout.trim(),
+    TMUX_PANE: tmux("display-message", "-p", "-t", "other-project:", "#{pane_id}").stdout.trim(),
+  };
 
-  tmux("kill-window", "-t", "project:alpha");
-  const [socket = "", pane = ""] = tmux("display-message", "-p", "-t", "other:", "#{socket_path},#{pid},0|#{pane_id}").stdout.trim().split("|");
-  assert.match(wsFrom({ TMUX: socket, TMUX_PANE: pane }, "start", "alpha").stdout, /in tmux session other\./);
-  assert.equal(windows().filter((w) => w.endsWith("/alpha")).length, 1);
+  assert.match(wsFrom(insideOtherProject, "start", "alpha").stdout, /in tmux session project\./);
+  assert.match(ws("start", "beta", "-d").stdout, /in tmux session project/);
+  assert.deepEqual(windows().filter((w) => /alpha|beta/.test(w)), ["project/alpha", "project/beta"]);
+});
+
+test("a project without a tmux session gets one, and its next workstream joins it", { skip }, async (t) => {
+  const { ws, windows, workspace, root } = await setup(t);
+  await createWorkstream(buildDefaultConfigForRoot(root, workspace), { slug: "beta" });
+  ws("start", "alpha");
+  ws("start", "beta");
+  assert.deepEqual(windows().filter((w) => /alpha|beta/.test(w)), ["my_space/alpha", "my_space/beta"]);
+});
+
+test("a session started in the home folder is used only from inside it", { skip }, async (t) => {
+  const { ws, wsFrom, tmux } = await setup(t);
+  const insideHome = {
+    TMUX: tmux("display-message", "-p", "-t", "other:", "#{socket_path},#{pid},0").stdout.trim(),
+    TMUX_PANE: tmux("display-message", "-p", "-t", "other:", "#{pane_id}").stdout.trim(),
+  };
+  assert.match(ws("start", "alpha").stdout, /in tmux session my_space\./);
+  tmux("kill-session", "-t", "my_space");
+  assert.match(wsFrom(insideHome, "start", "alpha").stdout, /in tmux session other\./);
 });
 
 test("ws start reports the output of a Pi that fails to start", { skip }, async (t) => {

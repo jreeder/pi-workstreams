@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
 
 export interface TmuxWindow {
   /** Unique on the server, such as `@12`. */
@@ -13,7 +14,6 @@ export interface TmuxWindow {
 }
 
 export interface OpenWindowInput {
-  /** The project folder. Its session gets the window. */
   cwd: string;
   sessionName: string;
   root: string;
@@ -44,13 +44,25 @@ export function listWorkstreamWindows(): TmuxWindow[] {
     .filter((w) => w.slug !== "");
 }
 
-/** The session this process runs in, or else one that was started in `cwd`. */
-function findProjectSession(cwd: string): string | undefined {
-  if (process.env.TMUX && process.env.TMUX_PANE) {
-    const current = tmux(["display-message", "-p", "-t", process.env.TMUX_PANE, "#{session_name}"]);
-    if (current.ok && current.stdout.trim()) return current.stdout.trim();
-  }
-  return rows(tmux(["list-sessions", "-F", "#{session_name}\t#{session_path}"])).find(([, path]) => path === cwd)?.[0];
+function contains(folder: string, path: string): boolean {
+  return path === folder || path.startsWith(folder.endsWith("/") ? folder : `${folder}/`);
+}
+
+/**
+ * The project's tmux session: the one that already holds its workstreams, or
+ * else the one started in the closest folder at or above `cwd`. A session
+ * started in the home folder or above only counts when this process runs in it.
+ */
+function findProjectSession(cwd: string, root: string): string | undefined {
+  const sibling = listWorkstreamWindows().find((w) => w.root === root);
+  if (sibling) return sibling.session;
+
+  const pane = process.env.TMUX && process.env.TMUX_PANE;
+  const current = pane ? tmux(["display-message", "-p", "-t", pane, "#{session_name}"]).stdout.trim() : "";
+  return rows(tmux(["list-sessions", "-F", "#{session_name}\t#{session_path}"]))
+    .map(([name = "", path = ""]) => ({ name, path, isCurrent: name === current }))
+    .filter((s) => s.path !== "" && contains(s.path, cwd) && (s.isCurrent || !contains(s.path, homedir())))
+    .sort((a, b) => b.path.length - a.path.length || Number(b.isCurrent) - Number(a.isCurrent))[0]?.name;
 }
 
 /** tmux replaces "." and ":" in session names, so a lookup by the original name would miss. */
@@ -68,7 +80,7 @@ function freeSessionName(wanted: string): string {
  * a shell, so they need no quoting.
  */
 export function openWindow(input: OpenWindowInput): TmuxWindow {
-  const existing = findProjectSession(input.cwd);
+  const existing = findProjectSession(input.cwd, input.root);
   const session = existing ?? freeSessionName(input.sessionName);
   // The final name may already be taken in this session, and targets must be unique.
   const temporaryName = `ws-${randomUUID()}`;
