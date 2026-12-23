@@ -31,7 +31,7 @@ function getWorktreesDir(config: WorkstreamsProjectConfig): string {
   return join(resolve(config.projectDir), ".worktrees");
 }
 
-async function git(cwd: string, ...args: string[]): Promise<string> {
+export async function git(cwd: string, ...args: string[]): Promise<string> {
   try {
     return (await promisify(execFile)("git", args, { cwd, encoding: "utf8" })).stdout.trim();
   } catch (err) {

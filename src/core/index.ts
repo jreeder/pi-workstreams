@@ -4,6 +4,7 @@
  */
 export * from "./config.ts";
 export * from "./file-lock.ts";
+export * from "./finish.ts";
 export * from "./presence.ts";
 export * from "./projects.ts";
 export * from "./schema/frontmatter.ts";

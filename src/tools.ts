@@ -34,6 +34,7 @@ import {
   type ToolCallResult,
   type TrackerRuntime,
 } from "./core/trackers/types.ts";
+import { finishWorktrees } from "./core/finish.ts";
 import { createWorktrees, formatWorktree, listWorktrees, type WorkstreamWorktree } from "./core/worktrees.ts";
 import { archiveAndCleanUp, describeArchive } from "./ui/archive.ts";
 import { userDialogs } from "./ui/dialogs.ts";
@@ -57,6 +58,7 @@ const WORKSTREAM_ACTIONS = [
   "archive",
   "start",
   "worktree",
+  "finish",
   "link",
   "pull",
   "reconcile",
@@ -70,7 +72,7 @@ const LINK_ROLES = ["epic", "tracks", "blocks", "related", "child"] as const;
 export const WorkstreamToolParams = Type.Object({
   action: StringEnum(WORKSTREAM_ACTIONS, {
     description:
-      "Action to perform: list, inspect, select, create, add_phase, add_task, check, log, handoff, sync, validate, migrate, archive, start, worktree, link, pull, reconcile, publish, create_issue.",
+      "Action to perform: list, inspect, select, create, add_phase, add_task, check, log, handoff, sync, validate, migrate, archive, start, worktree, finish, link, pull, reconcile, publish, create_issue.",
   }),
   slug: Type.Optional(
     Type.String({
@@ -148,7 +150,8 @@ export const WorkstreamToolParams = Type.Object({
   ),
   repos: Type.Optional(
     Type.Array(Type.String(), {
-      description: "For action='worktree': every repo that needs one, as folders relative to the project folder.",
+      description:
+        "Repo folders relative to the project folder. For action='worktree': every repo that needs one. For action='finish': only these (default: all worktrees of the workstream).",
     }),
   ),
   branch: Type.Optional(
@@ -157,6 +160,12 @@ export const WorkstreamToolParams = Type.Object({
   base: Type.Optional(
     Type.String({
       description: "For action='worktree': what a new branch starts from, such as 'origin/main' (default: the repo's current commit).",
+    }),
+  ),
+  method: Type.Optional(
+    StringEnum(["merge", "request"] as const, {
+      description:
+        "For action='finish': local merge, or pull/merge request. Leave it out to use the user's settings, unless the user asked for one of them.",
     }),
   ),
   root: Type.Optional(
@@ -351,7 +360,7 @@ export function registerWorkstreamTool(pi: ExtensionAPI, store: WorkstreamSessio
     name: "workstream",
     label: "Workstream",
     description:
-      "Inspect, create, bind, track progress, log status, sync docs, validate, archive, start in a new Pi session, create git worktrees, and link issue-tracker tickets for local project workstreams.",
+      "Inspect, create, bind, track progress, log status, sync docs, validate, archive, start in a new Pi session, create git worktrees, finish work in them, and link issue-tracker tickets for local project workstreams.",
     promptSnippet:
       "Manage local project workstreams (list, inspect, select, create, check tasks, log status, handoff, sync, validate, archive, start in a new session, git worktrees, tracker link/pull/publish)",
     promptGuidelines: [
@@ -359,6 +368,7 @@ export function registerWorkstreamTool(pi: ExtensionAPI, store: WorkstreamSessio
       "Use `workstream` (`create`, `add_phase`, `add_task`, `check`, `log`, `handoff`, `sync`) to maintain canonical workstream/v1 Markdown formatting and avoid cross-file drift.",
       "Use `workstream` `start` only when the user asks for a new session. To hand over a new workstream: `create` with bind=false, write its context and plan (pass its `slug`), then `start` with the task in `text`.",
       "Create git worktrees for a workstream with `workstream` `worktree`, not with git, so that other sessions find them and `archive` removes them. Pass every repo you will change in `repos`.",
+      "Bring finished work from the worktrees to the main branches with `workstream` `finish`, once it is committed and verified and the user wants it there. Follow the next steps it reports for each repo.",
       "Keep `todo` for immediate turn-level steps and `workstream` for durable multi-session workstream phases and gates.",
     ],
     parameters: WorkstreamToolParams,
@@ -817,6 +827,23 @@ export function registerWorkstreamTool(pi: ExtensionAPI, store: WorkstreamSessio
               slug: ws.slug,
               summary: `${ws.slug} · ${worktrees.length} worktree(s)${failed.length > 0 ? `, ${failed.length} failed` : ""}`,
               items: [...worktrees.map(formatWorktree), ...failed],
+            } satisfies WorkstreamToolDetails,
+          };
+        }
+
+        case "finish": {
+          const { config, ws } = resolveTargetWorkstream(store, params.slug);
+          const results = await finishWorktrees(config, ws, {
+            repos: params.repos,
+            method: params.method === "merge" || params.method === "request" ? params.method : undefined,
+          });
+          const done = results.filter((r) => r.state === "done").length;
+          return {
+            content: [{ type: "text", text: results.map((r) => `- ${r.repo} [${r.state}]: ${r.message}`).join("\n") }],
+            details: {
+              action: "finish",
+              slug: ws.slug,
+              summary: `${ws.slug} · ${done}/${results.length} repo(s) finished`,
             } satisfies WorkstreamToolDetails,
           };
         }

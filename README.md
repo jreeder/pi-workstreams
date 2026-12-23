@@ -177,6 +177,29 @@ A workstream can have its own git worktree in each repo it changes, so parallel 
 - **Not tracked:** worktrees in other places, such as ones the agent made with git.
 - **Not copied:** files that git doesn't track, such as `.env` and installed dependencies.
 
+### Finishing
+
+When the work is committed and verified, tell the agent to finish the workstream. It calls the `workstream` tool with `action: "finish"`, which handles each worktree by one of two methods:
+
+- **`merge`:** moves the repo's local main branch forward to the workstream's branch. Nothing is pushed. If main has other commits, the agent is told to merge them into the worktree and test there first, so conflicts never reach the shared checkout.
+- **`request`:** tells the agent to push the branch and open a pull or merge request with the tool for that host, such as `gh` or `glab`, and to mention the linked issues.
+
+By default (`auto`), a workstream with a tracker or linked issues uses `request` in repos that have a remote. Everything else uses `merge`. You can change this in `.pi/workstreams.json`, or for all projects under `workstreams` in `~/.pi/agent/settings.json`:
+
+```json
+{
+  "finish": {
+    "method": "auto",
+    "target": "develop",
+    "repos": { "docs": { "method": "merge", "target": "main" } }
+  }
+}
+```
+
+`method` is `"auto"`, `"merge"` or `"request"`. `target` is the branch that finished work goes to. Without it, that is the remote's default branch, or else `main` or `master`. The keys in `repos` are repo folders relative to the project folder. For a single workstream, just tell the agent which method to use.
+
+Repos with uncommitted changes in the worktree are reported and left alone, and the others still finish. Worktrees stay until you archive the workstream.
+
 ## Dashboard (`ws`)
 
 Run `ws` in a terminal to see the workstreams and Pi sessions of every project on the machine. Sessions that need you (a waiting dialog, an error, or a failed start) are at the top. The rest are grouped by project folder.

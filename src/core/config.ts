@@ -47,6 +47,7 @@ interface RawWorkstreamsSettingsBlock {
   startPrompt?: unknown;
   linkWs?: unknown;
   sessionManager?: unknown;
+  finish?: unknown;
 }
 
 export interface RawProjectConfigFile {
@@ -59,6 +60,21 @@ export interface RawProjectConfigFile {
   widgetPlacement?: "belowEditor" | "aboveEditor";
   autoInjectContext?: boolean;
   shortcuts?: WorkstreamShortcutsSettings;
+  finish?: FinishSettings;
+}
+
+export type FinishMethod = "merge" | "request";
+
+export interface RepoFinishSettings {
+  /** `auto` is a pull or merge request if the workstream's issues are in a tracker, and else a local merge. */
+  method?: FinishMethod | "auto";
+  /** The branch that finished work goes to. */
+  target?: string;
+}
+
+export interface FinishSettings extends RepoFinishSettings {
+  /** Overrides by repo folder, relative to the project folder. */
+  repos?: Record<string, RepoFinishSettings>;
 }
 
 const VALID_MODIFIERS = new Set(["ctrl", "shift", "alt", "super", "cmd", "meta"]);
@@ -271,6 +287,44 @@ export function loadLinkWs(agentDir: string = getAgentConfigDir()): boolean {
   return extractSettingsBlock(join(agentDir, "settings.json"))?.linkWs !== false;
 }
 
+function parseRepoFinishSettings(raw: Record<string, unknown>, where: string): RepoFinishSettings {
+  const { method, target } = raw;
+  if (method !== undefined && method !== "auto" && method !== "merge" && method !== "request") {
+    throw new Error(`"method" in ${where} must be "auto", "merge" or "request".`);
+  }
+  if (target !== undefined && (typeof target !== "string" || !target.trim())) {
+    throw new Error(`"target" in ${where} must be a branch name.`);
+  }
+  return { ...(method ? { method } : {}), ...(target ? { target: target.trim() } : {}) };
+}
+
+/** How finished work reaches a repo's main branch: the user's settings, overridden by the project's, and those by the repo's. */
+export function loadRepoFinishSettings(
+  projectDir: string,
+  repo: string,
+  agentDir: string = getAgentConfigDir(),
+): RepoFinishSettings {
+  const projectFile = join(projectDir, ".pi", "workstreams.json");
+  const layers: Array<[string, unknown]> = [
+    ...[join(agentDir, "settings.json"), join(projectDir, ".pi", "settings.json")].map(
+      (path): [string, unknown] => [path, extractSettingsBlock(path)?.finish],
+    ),
+    [projectFile, readJsonFile<RawProjectConfigFile>(projectFile)?.finish],
+  ];
+  const general: RepoFinishSettings = {};
+  const own: RepoFinishSettings = {};
+  for (const [path, finish] of layers) {
+    if (finish === undefined) continue;
+    if (!isPlainObject(finish)) throw new Error(`"finish" in ${path} must be an object.`);
+    Object.assign(general, parseRepoFinishSettings(finish, `"finish" in ${path}`));
+    const override = isPlainObject(finish.repos) ? finish.repos[repo] : undefined;
+    if (override === undefined) continue;
+    if (!isPlainObject(override)) throw new Error(`"finish.repos.${repo}" in ${path} must be an object.`);
+    Object.assign(own, parseRepoFinishSettings(override, `"finish.repos.${repo}" in ${path}`));
+  }
+  return { ...general, ...own };
+}
+
 function expandTilde(p: string): string {
   if (p === "~") return homedir();
   if (p.startsWith("~/")) return join(homedir(), p.slice(2));
@@ -325,6 +379,10 @@ function looksLikeWorkstreamsRoot(dir: string): boolean {
     isDirectory(join(dir, "completed")) ||
     hasDirectWorkstreamSubdirs(dir)
   );
+}
+
+function findConventionalRoot(dir: string): string | undefined {
+  return CONVENTIONAL_ROOTS.find((rel) => looksLikeWorkstreamsRoot(join(dir, rel)));
 }
 
 function resolveRootLayout(root: string): {
@@ -411,7 +469,7 @@ export function discoverWorkstreamsConfig(
     if (existsSync(configPath)) {
       const raw = readJsonFile<RawProjectConfigFile>(configPath);
       if (raw) {
-        const root = resolveMaybeRelative(dir, raw.root ?? "project_docs/workstreams");
+        const root = resolveMaybeRelative(dir, raw.root ?? findConventionalRoot(dir) ?? "project_docs/workstreams");
         const layout = resolveRootLayout(root);
         const activeDir = raw.activeDir ? resolveMaybeRelative(root, raw.activeDir) : layout.activeDir;
         const completedDir = raw.completedDir
