@@ -45,6 +45,7 @@ interface RawWorkstreamsSettingsBlock {
   autoInjectContext?: unknown;
   launchCommand?: unknown;
   startPrompt?: unknown;
+  linkWs?: unknown;
 }
 
 export interface RawProjectConfigFile {
@@ -93,7 +94,7 @@ const VALID_SPECIAL_KEYS = new Set([
   "f12",
 ]);
 
-const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+export const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const BUILTIN_TEMPLATES_DIR = join(PACKAGE_ROOT, "templates");
 
 function isPlainObject(val: unknown): val is Record<string, unknown> {
@@ -254,6 +255,11 @@ export function loadStartPrompt(agentDir: string = getAgentConfigDir()): string 
   if (prompt === undefined) return undefined;
   if (typeof prompt === "string" && prompt.includes("{{task}}")) return prompt;
   throw new Error('"workstreams.startPrompt" in settings.json must be a string that contains {{task}}.');
+}
+
+/** Whether to put the `ws` shell command on PATH. Read only from the user's own settings. */
+export function loadLinkWs(agentDir: string = getAgentConfigDir()): boolean {
+  return extractSettingsBlock(join(agentDir, "settings.json"))?.linkWs !== false;
 }
 
 function expandTilde(p: string): string {

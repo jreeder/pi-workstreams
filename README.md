@@ -33,7 +33,9 @@ Update a git install with `pi update --extensions`, then restart open Pi session
 
 ### The `ws` shell command
 
-Pi doesn't add package commands to your `PATH`, so link `ws` once into a folder that is on it. For a git install:
+After `pi install` from git or npm, the next Pi session links `ws` into `~/.local/bin`, or `~/bin`. The folder must exist and be on your `PATH`. A `ws` that is already on your `PATH` is left alone. To turn this off, set `"linkWs": false` under `workstreams` in `~/.pi/agent/settings.json`.
+
+To link it yourself, use any folder on your `PATH`:
 
 ```bash
 ln -s ~/.pi/agent/git/github.com/jreeder/pi-workstreams/bin/ws.js ~/.local/bin/ws
