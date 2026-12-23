@@ -15,16 +15,19 @@ const WORKSTREAM_DOC_MARKERS = ["context.md", "plan.md", "status.md", "handoff.m
 
 export const DEFAULT_DASHBOARD_SHORTCUT = "ctrl+shift+w";
 export const DEFAULT_WIDGET_TOGGLE_SHORTCUT = "alt+shift+w";
+export const DEFAULT_ALL_PROJECTS_SHORTCUT = "ctrl+alt+w";
 export const SHORTCUT_OFF = "off";
 
 export interface WorkstreamShortcutsSettings {
   dashboard?: string;
   toggleWidget?: string;
+  allProjects?: string;
 }
 
 export interface ResolvedWorkstreamShortcuts {
   dashboard: string | null;
   toggleWidget: string | null;
+  allProjects: string | null;
 }
 
 export interface WorkstreamUserSettings {
@@ -40,6 +43,7 @@ interface RawWorkstreamsSettingsBlock {
   shortcuts?: {
     dashboard?: unknown;
     toggleWidget?: unknown;
+    allProjects?: unknown;
   };
   widgetPlacement?: unknown;
   autoInjectContext?: unknown;
@@ -211,6 +215,7 @@ function applySettingsLayer(
     target.shortcuts = {
       dashboard: normalizeShortcutValue(layer.shortcuts.dashboard, target.shortcuts.dashboard),
       toggleWidget: normalizeShortcutValue(layer.shortcuts.toggleWidget, target.shortcuts.toggleWidget),
+      allProjects: normalizeShortcutValue(layer.shortcuts.allProjects, target.shortcuts.allProjects),
     };
   }
 }
@@ -232,6 +237,7 @@ export function loadWorkstreamUserSettings(options: {
     shortcuts: {
       dashboard: DEFAULT_DASHBOARD_SHORTCUT,
       toggleWidget: DEFAULT_WIDGET_TOGGLE_SHORTCUT,
+      allProjects: DEFAULT_ALL_PROJECTS_SHORTCUT,
     },
   };
 

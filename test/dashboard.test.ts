@@ -171,3 +171,34 @@ test("from the dashboard, a session starts with its own project's environment", 
   type("q");
   await waitFor("the dashboard to quit", () => run(home, "tmux", "has-session", "-t", "here").status !== 0);
 });
+
+test("a dashboard opened from a Pi session goes back to it when its own row is chosen", { skip }, async (t) => {
+  const home = tempDir(t, () => run("kill-server"));
+  const project = join(home, "proj");
+  const { config } = await makeProject(project, ["alpha"]);
+  const { TMUX: _tmux, TMUX_PANE: _pane, PI_WS_STATUS_DIR: _status, ...baseEnv } = process.env;
+  const env = { ...baseEnv, NODE_OPTIONS: "", HOME: home, TMUX_TMPDIR: home };
+  const run = (...args: string[]) => spawnSync("tmux", args, { cwd: project, env, encoding: "utf8" }).stdout;
+  const session = join(home, "session.mjs");
+  writeFileSync(
+    session,
+    `import { spawnSync } from "node:child_process";
+    const { StatusCardStore } = await import(${JSON.stringify(cardsModule)});
+    new StatusCardStore().write({ id: "alpha", pid: process.pid, startedAt: Date.now(), status: "idle",
+      cwd: process.cwd(), root: ${JSON.stringify(config.root)}, workstream: "alpha" });
+    const { status } = spawnSync(process.execPath, [${JSON.stringify(cli)}, "--once"], { stdio: "inherit" });
+    console.log("back in the session, status " + status);
+    setInterval(() => {}, 1000);`,
+  );
+  run("new-session", "-d", "-s", "here", "-x", "120", "-y", "20", "--", process.execPath, session);
+  const waitFor = async (text: RegExp) => {
+    for (let i = 0; i < 100; i++) {
+      if (text.test(run("capture-pane", "-p", "-t", "here:0"))) return;
+      await sleep(100);
+    }
+    assert.fail(`Timed out waiting for ${text}:\n${run("capture-pane", "-p", "-t", "here:0")}`);
+  };
+  await waitFor(/idle\s+alpha/);
+  run("send-keys", "-t", "here:0", "Enter");
+  await waitFor(/back in the session, status 0/);
+});

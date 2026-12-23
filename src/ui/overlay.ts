@@ -33,6 +33,7 @@ import {
   draftStatusComment,
   type TrackerRuntime,
 } from "../core/trackers/types.ts";
+import { openAllProjectsDashboard } from "./all-projects.ts";
 import { archiveAndCleanUp, describeArchive } from "./archive.ts";
 import { userDialogs } from "./dialogs.ts";
 import { startFromPi } from "./start.ts";
@@ -47,6 +48,7 @@ type OverlayAction =
   | { type: "detach" }
   | { type: "new" }
   | { type: "set_root" }
+  | { type: "all_projects" }
   | { type: "log"; slug: string }
   | { type: "sync"; slug: string }
   | { type: "migrate"; slug: string }
@@ -718,6 +720,10 @@ export class WorkstreamDashboardComponent implements Component {
       this.done({ type: "set_root" });
       return true;
     }
+    if (data === "A") {
+      this.done({ type: "all_projects" });
+      return true;
+    }
     if (data === "n") {
       this.done({ type: "new" });
       return true;
@@ -873,6 +879,7 @@ export class WorkstreamDashboardComponent implements Component {
             theme.fg("accent", "Tab") + theme.fg("dim", ":scope"),
             theme.fg("accent", "n") + theme.fg("dim", ":new"),
             theme.fg("accent", "R") + theme.fg("dim", ":root"),
+            theme.fg("accent", "A") + theme.fg("dim", ":all projects"),
             theme.fg("accent", "l") + theme.fg("dim", ":log"),
             theme.fg("accent", "s") + theme.fg("dim", ":sync"),
             theme.fg("accent", "m") + theme.fg("dim", ":v1"),
@@ -1228,6 +1235,10 @@ export async function openWorkstreamDashboard(
   const snap = store.getSnapshot();
 
   switch (action.type) {
+    case "all_projects":
+      await openAllProjectsDashboard(ctx);
+      return;
+
     case "bind": {
       const ws = store.bind(pi, action.slug);
       if (ws) ctx.ui.notify(`Bound session to ${ws.slug}`, "info");
