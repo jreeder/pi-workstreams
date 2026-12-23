@@ -41,7 +41,7 @@ const NEEDS_USER: ReadonlySet<RowState> = new Set(["attention", "error", "failed
 
 function describeSession(card: ListedStatusCard): string {
   if (card.status === "attention") return card.waitingFor?.title ?? "Waiting for your answer";
-  return card.activity ?? "";
+  return [card.subagentsRunning && "Subagents running", card.activity].filter(Boolean).join(" · ");
 }
 
 function describeStopped(ws: Workstream): string {

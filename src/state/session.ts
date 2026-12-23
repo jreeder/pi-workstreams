@@ -187,6 +187,7 @@ export class WorkstreamSessionStore {
   private runState: Exclude<SessionStatus, "attention"> = "idle";
   private activity: string | undefined;
   private waitingFor: WaitingFor | undefined;
+  private hasRunningSubagents = false;
   private lastWrittenCard: string | null = null;
   private readonly processStart = readProcessStart(process.pid);
   private readonly processStartedAt = Math.round(Date.now() - process.uptime() * 1000);
@@ -255,6 +256,12 @@ export class WorkstreamSessionStore {
     this.syncStatusCard();
   }
 
+  setSubagentsRunning(running: boolean): void {
+    if (running === this.hasRunningSubagents) return;
+    this.hasRunningSubagents = running;
+    this.syncStatusCard();
+  }
+
   startWaiting(prompt: { kind: string; title?: string }): void {
     // `custom` is also how full-screen views open. Outside a run, the user opened it themselves.
     if (prompt.kind === "custom" && this.runState !== "working") return;
@@ -280,6 +287,8 @@ export class WorkstreamSessionStore {
       this.lastWrittenCard = null;
       return;
     }
+    // An error stays visible: the user may have to act on it.
+    const subagentsRunning = (this.runState === "idle" && this.hasRunningSubagents) || undefined;
     const card = {
       ...identity,
       id: sessionId,
@@ -287,7 +296,8 @@ export class WorkstreamSessionStore {
       pid: process.pid,
       processStart: this.processStart,
       startedAt: this.processStartedAt,
-      status: this.waitingFor ? ("attention" as const) : this.runState,
+      status: this.waitingFor ? ("attention" as const) : subagentsRunning ? ("working" as const) : this.runState,
+      subagentsRunning,
       activity: this.activity,
       waitingFor: this.waitingFor,
       root: resolve(this.config.root),

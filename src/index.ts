@@ -13,10 +13,12 @@ import {
   suggestWorkstreamForWorkspace,
   WorkstreamSessionStore,
 } from "./state/session.ts";
+import { watchSubagents } from "./state/subagents.ts";
 import { registerWorkstreamTool } from "./tools.ts";
 import type { IssueTrackerAdapter } from "./core/trackers/types.ts";
 import { openAllProjectsDashboard } from "./ui/all-projects.ts";
 import { openWorkstreamDashboard } from "./ui/overlay.ts";
+import { SubagentProgramStatus } from "./ui/program-status.ts";
 import { registerWorkstreamEntryRenderers } from "./ui/renderers.ts";
 import { applyWorkstreamStatusAndTitle } from "./ui/status.ts";
 import { WorkstreamWidgetController } from "./ui/widget.ts";
@@ -49,6 +51,12 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
     if (payload && typeof payload === "object" && "id" in payload && "getIssue" in payload) {
       store.trackers.register(payload as IssueTrackerAdapter);
     }
+  });
+
+  const programStatus = new SubagentProgramStatus();
+  const subagents = watchSubagents(pi.events, (running) => {
+    store.setSubagentsRunning(running);
+    programStatus.setSubagentsRunning(running);
   });
 
   // CLI flag: `pi --workstream <slug>`
@@ -121,6 +129,9 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
     }
 
     refreshUi(ctx);
+    if (ctx.mode === "tui") programStatus.attach(ctx.ui);
+    // Subagents survive a reload or a resumed session.
+    subagents.refresh();
 
     if (ctx.hasUI) {
       try {
@@ -171,6 +182,8 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
 
   pi.on("session_shutdown", async () => {
     widget.clear();
+    subagents.dispose();
+    programStatus.dispose();
     store.dispose();
     currentCtx = undefined;
   });
@@ -203,6 +216,7 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
   // Not agent_end: Pi can still retry or compact and continue after it.
   pi.on("agent_settled", async () => {
     store.setRunState(lastRunFailed ? "error" : "idle");
+    subagents.refresh();
   });
   pi.on("ui_prompt_start", async (event) => {
     store.startWaiting(event);

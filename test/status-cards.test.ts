@@ -122,7 +122,7 @@ test(
     try {
       const handlers = new Map<string, Array<(event: unknown, ctx: unknown) => unknown>>();
       const pi = {
-        events: { on: () => {} },
+        events: { on: () => () => {}, emit: () => {} },
         registerFlag: () => {},
         registerTool: () => {},
         registerCommand: () => {},
