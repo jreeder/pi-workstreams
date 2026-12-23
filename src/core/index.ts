@@ -3,6 +3,7 @@
  * directory, so a standalone process can load it without Pi installed.
  */
 export * from "./config.ts";
+export * from "./file-lock.ts";
 export * from "./presence.ts";
 export * from "./schema/frontmatter.ts";
 export * from "./schema/model.ts";

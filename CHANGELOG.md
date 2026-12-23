@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- Sessions that update `active/README.md` at the same time no longer drop each other's entries. Updates take a cross-process lock in `~/.pi/ws/locks/`, and a lock left by a crashed session is cleared automatically.
 - Dialogs that wait for the user (archive, migrate, publish, issue creation, text prompts, pickers, and the `/ws` dashboard) now emit `herdr:blocked` on `pi.events`, so herdr's pi integration shows the session as blocked until they are answered.
 - Fixed `/ws` overlay `Plan` tab viewport scrolling so moving the task cursor past the bottom or top edge scrolls the viewport smoothly, keeps nearby phase headings visible, allows scrolling down to trailing drift warnings, and supports `PgUp`/`PgDn`/`Home`/`End` plus a live scroll position indicator in the divider.
 - Fixed two-pane overlay right-column width calculation so the right border is never clipped.

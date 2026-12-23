@@ -4,8 +4,9 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-// Keep test sessions out of the real ~/.pi/ws/status
+// Keep tests out of the real ~/.pi/ws
 process.env.PI_WS_STATUS_DIR = mkdtempSync(join(tmpdir(), "pi-ws-status-"));
+process.env.PI_WS_LOCK_DIR = mkdtempSync(join(tmpdir(), "pi-ws-locks-"));
 
 const HOST_PACKAGES = [
   "@earendil-works/pi-coding-agent",
