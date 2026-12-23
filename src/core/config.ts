@@ -15,7 +15,7 @@ const WORKSTREAM_DOC_MARKERS = ["context.md", "plan.md", "status.md", "handoff.m
 
 export const DEFAULT_DASHBOARD_SHORTCUT = "ctrl+shift+w";
 export const DEFAULT_WIDGET_TOGGLE_SHORTCUT = "alt+shift+w";
-export const DEFAULT_ALL_PROJECTS_SHORTCUT = "ctrl+alt+w";
+export const DEFAULT_ALL_PROJECTS_SHORTCUT = "ctrl+alt+o";
 export const SHORTCUT_OFF = "off";
 
 export interface WorkstreamShortcutsSettings {

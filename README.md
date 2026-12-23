@@ -64,7 +64,7 @@ Configure global defaults and keyboard shortcuts in `~/.pi/agent/settings.json` 
     "shortcuts": {
       "dashboard": "ctrl+shift+w",
       "toggleWidget": "alt+shift+w",
-      "allProjects": "ctrl+alt+w"
+      "allProjects": "ctrl+alt+o"
     }
   }
 }
@@ -85,7 +85,7 @@ Optional per-repository `.pi/workstreams.json`:
   "shortcuts": {
     "dashboard": "ctrl+shift+w",
     "toggleWidget": "alt+shift+w",
-    "allProjects": "ctrl+alt+w"
+    "allProjects": "ctrl+alt+o"
   },
   "tracker": {
     "provider": "jira",
@@ -101,7 +101,7 @@ Project-specific template overrides can be placed in `.pi/workstreams/templates/
 | Trigger | Action |
 | :--- | :--- |
 | `/ws` or `Ctrl+Shift+W` | Open interactive Workstreams dashboard overlay |
-| `/ws all`, `Ctrl+Alt+W` or `A` in `/ws` | Open the [dashboard of all projects](#dashboard-ws) |
+| `/ws all`, `Ctrl+Alt+O` or `A` in `/ws` | Open the [dashboard of all projects](#dashboard-ws) |
 | `Alt+Shift+W` (or click widget heading) | Toggle `belowEditor` progress bar expanded/collapsed |
 | `/ws start <slug> [task]` / `o` in `/ws` | Open a workstream in its own Pi session, in tmux, herdr or Rex |
 | `/ws use [slug]` / `/ws off` | Bind or detach the current session |
@@ -207,7 +207,7 @@ Repos with uncommitted changes in the worktree are reported and left alone, and 
 
 Run `ws` in a terminal to see the workstreams and Pi sessions of every project on the machine. Sessions that need you (a waiting dialog, an error, or a failed start) are at the top. The rest are grouped by project folder.
 
-You can also open it from inside Pi, with `/ws all`, `Ctrl+Alt+W`, or `A` in `/ws`. It takes over Pi's terminal, and the session keeps working meanwhile:
+You can also open it from inside Pi, with `/ws all`, `Ctrl+Alt+O`, or `A` in `/ws`. It takes over Pi's terminal, and the session keeps working meanwhile:
 
 - `q` goes back to the session, and so does `Enter` on the session's own row.
 - `Enter` on another session in the same tmux, herdr or Rex switches to it, and closes the dashboard here. To switch again, open the dashboard there.

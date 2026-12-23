@@ -56,6 +56,7 @@ test("loadWorkstreamUserSettings resolves defaults -> global settings.json -> pr
     const defaults = loadWorkstreamUserSettings({ cwd: repoDir, agentDir });
     assert.equal(defaults.shortcuts.dashboard, DEFAULT_DASHBOARD_SHORTCUT);
     assert.equal(defaults.shortcuts.toggleWidget, DEFAULT_WIDGET_TOGGLE_SHORTCUT);
+    assert.equal(defaults.shortcuts.allProjects, "ctrl+alt+o");
     assert.equal(defaults.widgetPlacement, undefined);
 
     // 2. Global ~/.pi/agent/settings.json
@@ -134,6 +135,7 @@ test("workstreamsExtension registers configured shortcuts from PI_CODING_AGENT_D
         workstreams: {
           shortcuts: {
             dashboard: "ctrl+alt+w",
+            allProjects: "ctrl+alt+w",
             toggleWidget: "off",
           },
         },
