@@ -4,7 +4,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { buildDefaultConfigForRoot, discoverWorkstreamsConfig } from "../core/config.ts";
 import type { Workstream, WorkstreamsProjectConfig } from "../core/schema/model.ts";
 import { findWorkstreamBySlug, listWorkstreams } from "../core/schema/parser.ts";
-import type { SessionStatus, WaitingFor } from "../core/status/cards.ts";
+import type { ContextUse, SessionStatus, WaitingFor } from "../core/status/cards.ts";
 import { readProcessStart } from "../core/status/process.ts";
 import { TrackerRegistry } from "../core/trackers/registry.ts";
 import { formatWorktree, listWorktrees, type WorkstreamWorktree } from "../core/worktrees.ts";
@@ -167,10 +167,21 @@ export interface SessionIdentity {
   sideAgentId?: string;
   model?: string;
   sessionFile?: string;
+  context?: ContextUse;
 }
 
 const EXITED_CARD_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_ACTIVITY_LENGTH = 120;
+const MAX_ERROR_LENGTH = 300;
+
+function readContextUse(ctx: ExtensionContext): ContextUse | undefined {
+  const usage = ctx.getContextUsage?.();
+  return usage && usage.tokens !== null ? { tokens: usage.tokens, window: usage.contextWindow } : undefined;
+}
+
+function shorten(text: string, length: number): string {
+  return text.length > length ? `${text.slice(0, length - 1)}…` : text;
+}
 
 export class WorkstreamSessionStore {
   private config: WorkstreamsProjectConfig | null = null;
@@ -187,6 +198,10 @@ export class WorkstreamSessionStore {
   private runState: Exclude<SessionStatus, "attention"> = "idle";
   private activity: string | undefined;
   private waitingFor: WaitingFor | undefined;
+  private runError: string | undefined;
+  private finishedAt: number | undefined;
+  private isSeen = false;
+  private shownStatus: { status: SessionStatus; since: number } | undefined;
   private hasRunningSubagents = false;
   private lastWrittenCard: string | null = null;
   private readonly processStart = readProcessStart(process.pid);
@@ -220,6 +235,7 @@ export class WorkstreamSessionStore {
       sideAgentId: process.env.PI_SIDE_AGENT_ID?.trim() || undefined,
       model: ctx.model?.id,
       sessionFile: typeof sm?.getSessionFile === "function" ? sm.getSessionFile() : undefined,
+      context: readContextUse(ctx),
     };
     this.syncStatusCard();
   }
@@ -247,18 +263,41 @@ export class WorkstreamSessionStore {
   setActivity(prompt: string): void {
     const firstLine = prompt.trim().split("\n", 1)[0]?.trim();
     if (!firstLine) return;
-    this.activity =
-      firstLine.length > MAX_ACTIVITY_LENGTH ? `${firstLine.slice(0, MAX_ACTIVITY_LENGTH - 1)}…` : firstLine;
+    this.activity = shorten(firstLine, MAX_ACTIVITY_LENGTH);
   }
 
-  setRunState(state: Exclude<SessionStatus, "attention">): void {
-    this.runState = state;
+  startRun(): void {
+    this.runState = "working";
+    this.runError = undefined;
+    this.finishedAt = undefined;
     this.syncStatusCard();
+  }
+
+  /** `error` says why the run failed. An aborted run is not news to the user, who aborted it. */
+  endRun(outcome: { error?: string; aborted: boolean }): void {
+    this.runState = outcome.error === undefined ? "idle" : "error";
+    this.runError = outcome.error && shorten(outcome.error, MAX_ERROR_LENGTH);
+    if (this.runState === "idle" && !outcome.aborted) this.setFinished();
+    this.syncStatusCard();
+  }
+
+  /** The user is at this session's terminal. */
+  markSeen(): void {
+    if (this.isSeen || this.finishedAt === undefined || !this.sessionIdentity) return;
+    this.isSeen = true;
+    this.presence.cards.markSeen(this.sessionIdentity.sessionId);
+  }
+
+  private setFinished(): void {
+    this.finishedAt = Date.now();
+    this.isSeen = false;
   }
 
   setSubagentsRunning(running: boolean): void {
     if (running === this.hasRunningSubagents) return;
     this.hasRunningSubagents = running;
+    // Their results are what the user waits for.
+    if (!running && this.finishedAt !== undefined) this.setFinished();
     this.syncStatusCard();
   }
 
@@ -289,6 +328,8 @@ export class WorkstreamSessionStore {
     }
     // An error stays visible: the user may have to act on it.
     const subagentsRunning = (this.runState === "idle" && this.hasRunningSubagents) || undefined;
+    const status: SessionStatus = this.waitingFor ? "attention" : subagentsRunning ? "working" : this.runState;
+    if (this.shownStatus?.status !== status) this.shownStatus = { status, since: Date.now() };
     const card = {
       ...identity,
       id: sessionId,
@@ -296,10 +337,13 @@ export class WorkstreamSessionStore {
       pid: process.pid,
       processStart: this.processStart,
       startedAt: this.processStartedAt,
-      status: this.waitingFor ? ("attention" as const) : subagentsRunning ? ("working" as const) : this.runState,
+      status,
+      statusSince: this.shownStatus.since,
       subagentsRunning,
       activity: this.activity,
       waitingFor: this.waitingFor,
+      error: this.runError,
+      finishedAt: this.finishedAt,
       root: resolve(this.config.root),
       workstream: this.boundSlug,
     };

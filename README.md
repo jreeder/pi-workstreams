@@ -102,6 +102,7 @@ Project-specific template overrides can be placed in `.pi/workstreams/templates/
 | :--- | :--- |
 | `/ws` or `Ctrl+Shift+W` | Open interactive Workstreams dashboard overlay |
 | `/ws all`, `Ctrl+Alt+O` or `A` in `/ws` | Open the [dashboard of all projects](#dashboard-ws) |
+| `/ws side` | Open the [side pane](#side-pane-ws-side) next to the current session |
 | `Alt+Shift+W` (or click widget heading) | Toggle `belowEditor` progress bar expanded/collapsed |
 | `/ws start <slug> [task]` / `o` in `/ws` | Open a workstream in its own Pi session, in tmux, herdr or Rex |
 | `/ws use [slug]` / `/ws off` | Bind or detach the current session |
@@ -205,7 +206,13 @@ Repos with uncommitted changes in the worktree are reported and left alone, and 
 
 ## Dashboard (`ws`)
 
-Run `ws` in a terminal to see the workstreams and Pi sessions of every project on the machine. Sessions that need you (a waiting dialog, an error, or a failed start) are at the top. The rest are grouped by project folder.
+Run `ws` in a terminal to see the workstreams and Pi sessions of every project on the machine. Sessions that need you are at the top: a waiting dialog, an error, a failed start, or a finished run that you haven't looked at. The rest are grouped by project folder.
+
+`ctx 74%` is how much of the model's context window a session has used. As in Pi's footer, it turns yellow above 70% and red above 90%. Under 100 columns, the list shows it only above 70%. It is missing until the model has answered, also after a compaction.
+
+Press `Space` to open the details of the selected workstream: the question or error, its plan, next action, last update and session. They open next to the list, or in place of it in a terminal under 100 columns. There, the list also takes two lines per workstream.
+
+A finished run counts as looked at once you go to the session from the dashboard, or press a key in it. Only reading its pane doesn't count, because Pi can't tell.
 
 You can also open it from inside Pi, with `/ws all`, `Ctrl+Alt+O`, or `A` in `/ws`. It takes over Pi's terminal, and the session keeps working meanwhile:
 
@@ -217,7 +224,11 @@ You can also open it from inside Pi, with `/ws all`, `Ctrl+Alt+O`, or `A` in `/w
 | :--- | :--- |
 | `↑`/`↓` or `k`/`j` | Select |
 | `Enter` | Go to the session's pane. If the dashboard doesn't run in the same one, it attaches to it, and detaching brings you back |
+| `Space` | Open or close the details. `Esc` closes them too |
+| `n` | Go to the next session that needs you, starting with the one that has waited longest |
+| `/` | Filter the list by words in the name, project folder or state, such as `atlas working`. It also finds stopped workstreams. `Enter` keeps the filter, `Esc` clears it |
 | `o` | Start a session for the workstream, with an optional task |
+| `s` | Show or hide stopped workstreams. They are hidden at first, unless nothing is running |
 | `q` | Quit |
 
 - `Enter` also finds sessions you started yourself, as long as they run in tmux, herdr or Rex.
@@ -225,6 +236,16 @@ You can also open it from inside Pi, with `/ws all`, `Ctrl+Alt+O`, or `A` in `/w
 - Rex has no terminal client, so `Enter` brings up the Rex app. From outside the session's own Rex session, that needs exactly one open Rex app, with Remote Control turned on in it. Otherwise the session is only selected.
 - A session started here gets the environment direnv loads for its own project folder, not the dashboard's. If the folder has an `.envrc` and direnv is not on `PATH`, the start is refused.
 - A project appears once Pi (with this extension) or `ws` has run in its folder. The list is kept in `~/.pi/ws/projects/`.
+
+### Side pane (`ws side`)
+
+`ws side` shows the same list in a narrow form, for a pane that you keep open. Open it with `/ws side` in Pi, which puts it at the left of the session, or run `ws side` in a pane of your own.
+
+`Enter` shows the selected session next to it:
+
+- **Side pane and session in the same tmux, herdr or Rex:** goes to the session's window, and the side pane comes along. It opens again there and closes here, so your own size for it isn't kept.
+- **Side pane in another one,** such as a Rex pane beside a pane with tmux or herdr: the side pane stays, and tmux or herdr switches to the session. With several tmux terminals open, that is the one you used last.
+- **Side pane in a plain terminal:** works like the normal dashboard.
 
 ## Status Cards
 
@@ -235,9 +256,11 @@ A session bound to a workstream writes `~/.pi/ws/status/<session-id>.json` whene
 | `working` | A run is in progress, or subagents started with [pi-subagents](https://github.com/nicobailon/pi-subagents) are still running after it |
 | `idle` | The last run finished |
 | `attention` | A dialog is waiting for the user; `waitingFor` has its kind, title, and start time |
-| `error` | The last run ended in an error |
+| `error` | The last run ended in an error; `error` says which |
 
-Cards also hold the workstream and root, cwd, branch, model, session file, and the first line of the latest prompt. The full schema is `StatusCard` in `src/core/status/cards.ts`.
+Cards also hold the workstream and root, cwd, branch, model, session file, the first line of the latest prompt, and the context use after the last turn. The full schema is `StatusCard` in `src/core/status/cards.ts`.
+
+`finishedAt` is when the last run ended, unless you aborted it. `<session-id>.seen` holds the time you last looked at the session after that, in epoch milliseconds. If it is missing or older, the dashboards show the session as finished.
 
 While subagents keep a session `working`, `subagentsRunning` is `true`. Pi then also reports `working` to its terminal instead of `done`, so Rex shows the session as active. herdr 0.9.5 can't: its status dot stays idle, and only the label from pi-subagents mentions them. herdr's preview build of 2026-12-05 reads Pi's report and shows it as working.
 

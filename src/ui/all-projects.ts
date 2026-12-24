@@ -1,14 +1,13 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { join } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { PACKAGE_ROOT } from "../core/config.ts";
+import { openSidePane, wsCommand } from "../launch/side-pane.ts";
+import { findPaneOfProcess } from "../mux/index.ts";
 
 /** Runs `ws` in this terminal until it quits, and resolves to what went wrong, if anything. */
 async function runShellDashboard(cwd: string): Promise<string | undefined> {
-  // Pi can be a Bun executable, which can't run scripts.
-  const node = process.versions.bun ? "node" : process.execPath;
-  const child = spawn(node, [join(PACKAGE_ROOT, "bin", "ws.js"), "--once"], { cwd, stdio: ["inherit", "inherit", "pipe"] });
+  const [node = "", ...args] = wsCommand("--once");
+  const child = spawn(node, args, { cwd, stdio: ["inherit", "inherit", "pipe"] });
   let errors = "";
   child.stderr.setEncoding("utf8").on("data", (chunk: string) => (errors += chunk));
   try {
@@ -39,4 +38,15 @@ export async function openAllProjectsDashboard(ctx: ExtensionContext): Promise<v
     return { render: () => [], invalidate: () => {} };
   });
   if (failure) ctx.ui.notify(`The dashboard failed: ${failure}`, "error");
+}
+
+/** Opens the side pane next to this session. */
+export function openSidePaneFromPi(ctx: ExtensionContext): void {
+  try {
+    const pane = findPaneOfProcess(process.pid);
+    if (!pane) throw new Error("This session does not run in tmux, herdr or Rex. Run `ws side` in a terminal next to it instead.");
+    openSidePane(pane);
+  } catch (err) {
+    ctx.ui.notify(err instanceof Error ? err.message : String(err), "error");
+  }
 }

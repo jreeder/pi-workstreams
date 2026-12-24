@@ -21,10 +21,11 @@ function rows(res: { ok: boolean; stdout: string }): string[][] {
   return res.stdout.split("\n").filter(Boolean).map((line) => line.split("\t"));
 }
 
+/** By pane, because a window can also hold a side pane or one that the user opened. */
 function listWindows(): ManagedWindow[] {
-  const format = "#{window_id}\t#{session_name}\t#{pane_dead}\t#{@ws_slug}\t#{@ws_root}";
-  return rows(run(["list-windows", "-a", "-F", format]))
-    .map(([id = "", session = "", dead = "", slug = "", root = ""]) => ({ manager: "tmux" as const, id, session, dead: dead === "1", slug, root }))
+  const format = "#{window_id}\t#{pane_id}\t#{session_name}\t#{pane_dead}\t#{@ws_slug}\t#{@ws_root}";
+  return rows(run(["list-panes", "-a", "-F", format]))
+    .map(([id = "", pane = "", session = "", dead = "", slug = "", root = ""]) => ({ manager: "tmux" as const, id, pane, session, dead: dead === "1", slug, root }))
     .filter((w) => w.slug !== "");
 }
 
@@ -61,16 +62,17 @@ function open(input: OpenWindowInput): ManagedWindow {
   const create = existing ? ["new-window", "-d", "-t", `=${session}:`] : ["new-session", "-d", "-s", session];
   // One tmux call, so the window is never visible without its options.
   const res = run([
-    ...[...create, "-P", "-F", "#{window_id}", "-n", temporaryName, "-c", input.cwd, "--"],
+    ...[...create, "-P", "-F", "#{window_id}\t#{pane_id}", "-n", temporaryName, "-c", input.cwd, "--"],
     ...["/bin/sh", input.script],
-    ...[";", "set-option", "-w", "-t", target, "@ws_slug", input.slug],
-    ...[";", "set-option", "-w", "-t", target, "@ws_root", input.root],
+    ...[";", "set-option", "-p", "-t", target, "@ws_slug", input.slug],
+    ...[";", "set-option", "-p", "-t", target, "@ws_root", input.root],
     // Keeps the error on screen when the command fails; a normal exit still closes the window.
-    ...[";", "set-option", "-w", "-t", target, "remain-on-exit", "failed"],
+    ...[";", "set-option", "-p", "-t", target, "remain-on-exit", "failed"],
     ...[";", "rename-window", "-t", target, input.slug],
   ]);
   if (!res.ok) throw new Error(`tmux could not open a window: ${res.stderr}`);
-  return { manager: "tmux", id: res.stdout.trim(), session, dead: false, root: input.root, slug: input.slug };
+  const [id = "", pane = ""] = res.stdout.trim().split("\t");
+  return { manager: "tmux", id, pane, session, dead: false, root: input.root, slug: input.slug };
 }
 
 function targetSpec(target: Target): string {
@@ -83,13 +85,21 @@ export const tmux: SessionManager = {
   open,
 
   readFailure(window) {
-    const dead = run(["display-message", "-p", "-t", window.id, "#{pane_dead}"]);
+    const dead = run(["display-message", "-p", "-t", window.pane ?? window.id, "#{pane_dead}"]);
     if (dead.ok && dead.stdout.trim() === "0") return null;
-    return run(["capture-pane", "-p", "-S", "-", "-t", window.id]).stdout.trim();
+    return run(["capture-pane", "-p", "-S", "-", "-t", window.pane ?? window.id]).stdout.trim();
   },
 
   close(window) {
-    run(["kill-window", "-t", window.id]);
+    run(["kill-pane", "-t", window.pane ?? window.id]);
+  },
+
+  openBeside(target, script, columns) {
+    const res = run([
+      ...["split-window", "-d", "-h", "-b", "-l", String(columns), "-t", target.pane ?? target.id],
+      ...["--", "/bin/sh", script],
+    ]);
+    if (!res.ok) throw new Error(`tmux could not open the side pane: ${res.stderr}`);
   },
 
   findPane(pids) {

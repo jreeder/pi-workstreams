@@ -36,6 +36,8 @@ export interface SessionManager {
   /** The output of a window whose command failed, or null while it runs. */
   readFailure(window: ManagedWindow): string | null;
   close(window: ManagedWindow): void;
+  /** Runs a script in a new pane at the left of the target's pane, without moving the focus. */
+  openBeside(target: Target, script: string, columns: number): void;
   /** The pane that one of these processes was started in. */
   findPane(pids: number[]): Target | undefined;
   /** Shows the target in the client that this process runs in. */

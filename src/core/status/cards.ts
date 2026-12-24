@@ -8,6 +8,12 @@ export const STATUS_CARD_FORMAT_VERSION = 1;
 /** `attention` means the session is blocked until the user answers a prompt. */
 export type SessionStatus = "working" | "idle" | "attention" | "error";
 
+/** How much of the model's context window the conversation takes up. */
+export interface ContextUse {
+  tokens: number;
+  window: number;
+}
+
 export interface WaitingFor {
   kind: string;
   title?: string;
@@ -32,14 +38,22 @@ export interface StatusCard {
   /** Epoch ms of the last change to this card. */
   lastActivity: number;
   status: SessionStatus;
+  /** Epoch ms when `status` last changed. */
+  statusSince?: number;
   /** First line of the prompt that started the latest run. */
   activity?: string;
   waitingFor?: WaitingFor;
+  /** Why the last run failed, with `status` "error". */
+  error?: string;
+  /** Epoch ms when the last run ended on its own, with its subagents. Not set after an abort or a restart. */
+  finishedAt?: number;
   /** The session's own run is over, but its subagents still work. `status` is then `working`. */
   subagentsRunning?: boolean;
   cwd: string;
   branch?: string;
   model?: string;
+  /** Updated after every turn. Not set until the model has answered, also after a compaction. */
+  context?: ContextUse;
   sessionFile?: string;
   /** Workstreams root directory. */
   root: string;
@@ -50,6 +64,8 @@ export interface StatusCard {
 /** A card as read back: `exited` when its process is gone. */
 export interface ListedStatusCard extends Omit<StatusCard, "status"> {
   status: SessionStatus | "exited";
+  /** Idle, and the user has not looked at the session since `finishedAt`. */
+  unseen?: boolean;
 }
 
 export interface StatusCardStoreOptions {
@@ -98,6 +114,10 @@ export class StatusCardStore {
     this.now = options.now ?? Date.now;
   }
 
+  private seenPathFor(id: string): string {
+    return join(this.dir, `${encodeURIComponent(id)}.seen`);
+  }
+
   private pathFor(id: string): string {
     return join(this.dir, `${encodeURIComponent(id)}.json`);
   }
@@ -122,6 +142,28 @@ export class StatusCardStore {
 
   remove(id: string): void {
     this.removeFile(this.pathFor(id));
+    this.removeFile(this.seenPathFor(id));
+  }
+
+  /**
+   * Records that the user looked at a session. A separate file, because only
+   * the session writes its card, and a dashboard has to say this too.
+   */
+  markSeen(id: string): void {
+    try {
+      writeFileSync(this.seenPathFor(id), String(this.now()), { encoding: "utf8", mode: 0o600 });
+    } catch {
+      // Best effort, as in write()
+    }
+  }
+
+  private isUnseen(card: StatusCard): boolean {
+    if (card.status !== "idle" || card.finishedAt === undefined) return false;
+    try {
+      return Number(readFileSync(this.seenPathFor(card.id), "utf8")) < card.finishedAt;
+    } catch {
+      return true; // Never looked at
+    }
   }
 
   private removeFile(path: string): void {
@@ -150,7 +192,8 @@ export class StatusCardStore {
       }
       const card = parseCard(raw);
       if (!card) continue;
-      cards.push(this.isAlive(card.pid, card.processStart) ? card : { ...card, status: "exited" });
+      if (!this.isAlive(card.pid, card.processStart)) cards.push({ ...card, status: "exited" });
+      else cards.push(this.isUnseen(card) ? { ...card, unseen: true } : card);
     }
     return cards.sort((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id));
   }

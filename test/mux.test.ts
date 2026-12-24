@@ -24,6 +24,11 @@ interface ManagerUnderTest {
   type(pane: string, command: string): string[];
   listLabels(run: (...args: string[]) => string, session: string): string[];
   paneVariable: string;
+  /** Moves down one row and presses Enter. */
+  goDown(pane: string): string[];
+  read(run: (...args: string[]) => string, pane: string): string;
+  /** The panes of a pane's window, from left to right. */
+  panesNextTo(run: (...args: string[]) => string, pane: string): string[];
 }
 
 const MANAGERS: Record<string, ManagerUnderTest> = {
@@ -41,6 +46,12 @@ const MANAGERS: Record<string, ManagerUnderTest> = {
     listLabels: (run, session) =>
       JSON.parse(run("tab", "list", "--workspace", session)).result.tabs.map((tab: { label: string }) => tab.label),
     paneVariable: "HERDR_PANE_ID",
+    goDown: (pane) => ["pane", "send-keys", pane, "j", "enter"],
+    read: (run, pane) => run("pane", "read", pane, "--source", "visible"),
+    panesNextTo(run, pane) {
+      const { panes } = JSON.parse(run("pane", "layout", "--pane", pane)).result.layout as { panes: Array<{ pane_id: string; rect: { x: number } }> };
+      return panes.sort((a, b) => a.rect.x - b.rect.x).map((p) => p.pane_id);
+    },
   },
   rex: {
     serve: ["server", "run"],
@@ -56,6 +67,13 @@ const MANAGERS: Record<string, ManagerUnderTest> = {
     listLabels: (run, session) =>
       JSON.parse(run("window", "ls", "-s", session, "--json")).windows.map((window: { label: string }) => window.label),
     paneVariable: "REX_BLOCK",
+    goDown: (pane) => ["send", "-s", pane, "-b", pane, "j\r"],
+    read: (run, pane) => run("capture", "-s", pane, "-b", pane),
+    panesNextTo(run, pane) {
+      const { windows } = JSON.parse(run("window", "ls", "-s", pane, "--json")) as { windows: Array<{ layers: Array<{ layout: unknown }> }> };
+      const window = windows.map((w) => JSON.stringify(w.layers[0]?.layout)).find((layout) => layout.includes(pane)) ?? "";
+      return [...window.matchAll(/"block_id":"([^"]+)"/g)].map(([, id]) => id!);
+    },
   },
 };
 
@@ -165,8 +183,9 @@ for (const [name, manager] of Object.entries(MANAGERS)) {
         if (check()) return;
         await sleep(100);
       }
-      assert.fail(`Timed out waiting for ${what}`);
+      assert.fail(`Timed out waiting for ${what}. ${parent ? manager.read(run, parent.pane) : ""}`);
     };
+    let parent: { pane: string; session: string } | undefined;
     const server = spawn(name, manager.serve, { env, stdio: "ignore" });
     t.after(async () => {
       call(...manager.stop);
@@ -175,17 +194,17 @@ for (const [name, manager] of Object.entries(MANAGERS)) {
       rmSync(dir, { recursive: true, force: true });
     });
     await waitFor("the server", () => call(...manager.ping).status === 0);
-    const parent = manager.createProject(run, dir, project);
+    const { pane: shell, session } = (parent = manager.createProject(run, dir, project));
 
     let runs = 0;
     const ws = async (args: string, variables = "") => {
       const output = join(dir, `output-${runs++}`);
       const command = `${variables} '${process.execPath}' '${cli}' ${args} > '${output}' 2>&1; echo "exit $?" >> '${output}'`;
-      run(...manager.type(parent.pane, command));
+      run(...manager.type(shell, command));
       await waitFor(`ws ${args}`, () => existsSync(output) && /^exit \d+$/m.test(readFileSync(output, "utf8")));
       return readFileSync(output, "utf8");
     };
-    const labels = () => manager.listLabels(run, parent.session);
+    const labels = () => manager.listLabels(run, session);
 
     // A tmux around it must not matter, even if its variables get through.
     assert.match(await ws("start alpha 'Do it' -d", "TMUX=/outer,1,0 TMUX_PANE=%0 PROJECT_KEY=mine"), new RegExp(`^Started 'alpha' in ${manager.place}\\.\\nexit 0$`, "m"));
@@ -194,7 +213,7 @@ for (const [name, manager] of Object.entries(MANAGERS)) {
     assert.equal(started.cwd, project);
     assert.equal(started.env.PROJECT_KEY, "mine");
     assert.equal(started.env.TMUX, undefined);
-    assert.notEqual(started.env[manager.paneVariable], parent.pane);
+    assert.notEqual(started.env[manager.paneVariable], shell);
     assert.ok(labels().includes("alpha"));
     assert.match(await ws("start alpha -d"), new RegExp(`already running in ${manager.place}`));
     assert.deepEqual(readdirSync(join(dir, ".pi", "ws", "launch")), []);
@@ -202,6 +221,21 @@ for (const [name, manager] of Object.entries(MANAGERS)) {
     assert.match(await ws("start beta -d"), /Pi exited while starting 'beta':[^]*bad config[^]*exit 1/);
     await ws("start beta -d");
     assert.equal(labels().filter((label) => label === "beta").length, 1, "A retry replaces the failed window");
+
+    // The side pane opens next to the session that is chosen in it, and quits here.
+    run(...manager.type(shell, `'${process.execPath}' '${cli}' side`));
+    await waitFor("the side pane", () => manager.read(run, shell).includes("␣ details"));
+    const [before] = manager.panesNextTo(run, started.env[manager.paneVariable]);
+    run(...manager.goDown(shell));
+    let panes: string[] = [];
+    await waitFor("the side pane next to alpha", () => {
+      panes = manager.panesNextTo(run, started.env[manager.paneVariable]);
+      return panes.length === 2 && manager.read(run, panes[0]!).includes("alpha");
+    });
+    assert.equal(panes[1], before, "It is at the left");
+    await waitFor("the first side pane to quit", () => !manager.read(run, shell).includes("␣ details"));
+    run(...manager.type(panes[0]!, "q"));
+    await waitFor("the side pane to close", () => manager.panesNextTo(run, started.env[manager.paneVariable]).length === 1);
 
     const card = JSON.parse(readFileSync(join(dir, "status", "alpha.json"), "utf8"));
     process.kill(card.pid, "SIGUSR1");
