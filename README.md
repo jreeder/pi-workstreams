@@ -208,6 +208,8 @@ Repos with uncommitted changes in the worktree are reported and left alone, and 
 
 Run `ws` in a terminal to see the workstreams and Pi sessions of every project on the machine. Sessions that need you are at the top: a waiting dialog, an error, a failed start, or a finished run that you haven't looked at. The rest are grouped by project folder.
 
+`ctx 74%` is how much of the model's context window a session has used. As in Pi's footer, it turns yellow above 70% and red above 90%. Under 100 columns, the list shows it only above 70%. It is missing until the model has answered, also after a compaction.
+
 Press `Space` to open the details of the selected workstream: the question or error, its plan, next action, last update and session. They open next to the list, or in place of it in a terminal under 100 columns. There, the list also takes two lines per workstream.
 
 A finished run counts as looked at once you go to the session from the dashboard, or press a key in it. Only reading its pane doesn't count, because Pi can't tell.
@@ -223,6 +225,8 @@ You can also open it from inside Pi, with `/ws all`, `Ctrl+Alt+O`, or `A` in `/w
 | `↑`/`↓` or `k`/`j` | Select |
 | `Enter` | Go to the session's pane. If the dashboard doesn't run in the same one, it attaches to it, and detaching brings you back |
 | `Space` | Open or close the details. `Esc` closes them too |
+| `n` | Go to the next session that needs you, starting with the one that has waited longest |
+| `/` | Filter the list by words in the name, project folder or state, such as `atlas working`. It also finds stopped workstreams. `Enter` keeps the filter, `Esc` clears it |
 | `o` | Start a session for the workstream, with an optional task |
 | `s` | Show or hide stopped workstreams. They are hidden at first, unless nothing is running |
 | `q` | Quit |
@@ -254,7 +258,7 @@ A session bound to a workstream writes `~/.pi/ws/status/<session-id>.json` whene
 | `attention` | A dialog is waiting for the user; `waitingFor` has its kind, title, and start time |
 | `error` | The last run ended in an error; `error` says which |
 
-Cards also hold the workstream and root, cwd, branch, model, session file, and the first line of the latest prompt. The full schema is `StatusCard` in `src/core/status/cards.ts`.
+Cards also hold the workstream and root, cwd, branch, model, session file, the first line of the latest prompt, and the context use after the last turn. The full schema is `StatusCard` in `src/core/status/cards.ts`.
 
 `finishedAt` is when the last run ended, unless you aborted it. `<session-id>.seen` holds the time you last looked at the session after that, in epoch milliseconds. If it is missing or older, the dashboards show the session as finished.
 

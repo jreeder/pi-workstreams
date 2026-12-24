@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { test } from "node:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { buildDefaultConfigForRoot } from "../src/core/config.ts";
@@ -136,6 +137,7 @@ test(
         },
       } as unknown as ExtensionAPI;
       let onInput: (data: string) => unknown = () => {};
+      let contextTokens: number | null = null;
       const ctx = {
         cwd: dir,
         hasUI: false,
@@ -148,6 +150,7 @@ test(
           },
         },
         model: { id: "test-model" },
+        getContextUsage: () => ({ tokens: contextTokens, contextWindow: 200_000, percent: null }),
         sessionManager: {
           getBranch: () => [],
           getSessionId: () => "sess-1",
@@ -178,6 +181,16 @@ test(
       await emit("agent_start");
       assert.equal(card()?.status, "working");
       assert.equal(card()?.activity, "Fix the parser");
+      const since = card()?.statusSince;
+      assert.equal(card()?.context, undefined);
+      contextTokens = 50_000;
+      await sleep(5);
+      await emit("turn_end");
+      assert.deepEqual(card()?.context, { tokens: 50_000, window: 200_000 });
+      assert.equal(card()?.statusSince, since, "It is still the same run");
+      contextTokens = null;
+      await emit("session_compact", { compactionEntry: { id: "c1" } });
+      assert.equal(card()?.context, undefined, "Unknown until the next answer");
 
       await emit("ui_prompt_start", { kind: "confirm", title: "Archive?" });
       assert.equal(card()?.status, "attention");

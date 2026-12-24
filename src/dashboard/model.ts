@@ -1,4 +1,4 @@
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import type { Workstream, WorkstreamsProjectConfig } from "../core/schema/model.ts";
 import type { ListedStatusCard } from "../core/status/cards.ts";
 import type { ManagedWindow } from "../mux/index.ts";
@@ -10,6 +10,18 @@ import type { ManagedWindow } from "../mux/index.ts";
  * `stopped`: no session.
  */
 export type RowState = ListedStatusCard["status"] | "finished" | "starting" | "failed" | "stopped";
+
+export const STATE_LABEL: Record<RowState, string> = {
+  attention: "waiting",
+  error: "error",
+  failed: "failed",
+  finished: "finished",
+  working: "working",
+  starting: "starting",
+  idle: "idle",
+  exited: "crashed",
+  stopped: "stopped",
+};
 
 export interface DashboardRow {
   /** Stays the same across refreshes. */
@@ -78,7 +90,7 @@ function buildWorkstreamRows(
     key: card.id,
     state: card.unseen ? "finished" : card.status,
     sideAgentId: card.sideAgentId,
-    since: card.lastActivity,
+    since: card.statusSince ?? card.lastActivity,
     detail: describeSession(card),
     pid: card.pid,
     folder: resolve(card.cwd) === resolve(projectDir) ? undefined : card.cwd,
@@ -146,6 +158,23 @@ export function buildDashboard(
   waiting.sort((a, b) => Number(a.state === "finished") - Number(b.state === "finished") || (a.since ?? 0) - (b.since ?? 0));
   grouped.sort((a, b) => a.dir.localeCompare(b.dir));
   return { waiting, projects: grouped };
+}
+
+/** Keeps the rows that contain every word of the filter in their name, project folder or state. */
+export function filterRows(model: DashboardModel, filter: string): DashboardModel {
+  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = (row: DashboardRow) => {
+    const state = NEEDS_USER.has(row.state) ? `${STATE_LABEL[row.state]} needs you` : STATE_LABEL[row.state];
+    const text = [row.slug, row.sideAgentId, basename(row.projectDir), state].join(" ").toLowerCase();
+    return words.every((word) => text.includes(word));
+  };
+  return {
+    waiting: model.waiting.filter(matches),
+    projects: model.projects
+      .map((p) => ({ dir: p.dir, rows: p.rows.filter(matches) }))
+      .filter((p) => p.rows.length > 0),
+    hiddenStopped: 0,
+  };
 }
 
 /** Leaves out workstreams without a session, unless there is nothing else to show. */

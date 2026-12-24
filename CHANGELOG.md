@@ -23,7 +23,8 @@
 ### Added
 
 - `ws side`, and `/ws side` in Pi: the dashboard as a narrow pane that stays next to the session you choose in it.
-- The dashboard lists a session whose run finished under "Needs you" until you look at it, and shows the error text of a failed run. Restart running sessions after updating.
+- The dashboard lists a session whose run finished under "Needs you" until you look at it, and shows the error text of a failed run.
+- The dashboard shows how much of its context window each session has used. `n` goes to the next session that needs you, and `/` filters the list. Restart running sessions after updating.
 - The dashboard of all projects opens from inside Pi, with `/ws all`, `Ctrl+Alt+O` (`workstreams.shortcuts.allProjects`), or `A` in `/ws`. The session keeps working meanwhile. In a shell, `ws --once` quits after switching to a session.
 - The `workstream` tool can finish a workstream's worktrees (`finish`): a local fast-forward merge by default, or a pull or merge request opened by the agent if the workstream has tracked issues. `finish` in `.pi/workstreams.json` or the user's settings sets the method and target branch, also per repo.
 - The `workstream` tool can create git worktrees for a workstream (`worktree`), in several repos at once and on one branch name. Sessions bound to the workstream are told where they are. Archiving deletes them, except those with uncommitted changes or a detached HEAD, and never deletes a branch.

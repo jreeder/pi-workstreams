@@ -1,6 +1,7 @@
 import type { Workstream, WorkstreamPhase } from "../core/schema/model.ts";
-import type { DashboardRow, RowState } from "./model.ts";
-import { formatAge, progressBar, STATE_STYLE } from "./parts.ts";
+import type { ContextUse } from "../core/status/cards.ts";
+import { STATE_LABEL, type DashboardRow, type RowState } from "./model.ts";
+import { describeContextUse, formatAge, progressBar, STATE_STYLE } from "./parts.ts";
 import { fit, Line, plainText, truncate, wrap } from "./text.ts";
 
 const PHASE_ICONS: Record<WorkstreamPhase["status"], { icon: string; color: number }> = {
@@ -52,6 +53,18 @@ function renderPlan(ws: Workstream, width: number): Line[] {
   return lines;
 }
 
+function formatTokens(tokens: number): string {
+  if (tokens < 1000) return String(tokens);
+  return tokens < 1_000_000 ? `${Math.round(tokens / 1000)}k` : `${Number((tokens / 1_000_000).toFixed(1))}M`;
+}
+
+function renderContext(context: ContextUse, width: number): Line {
+  const { percent, color } = describeContextUse(context);
+  const line = new Line().add("  ").add("context  ", 90).add(`${percent}%`, ...(color === 90 ? [] : [color]));
+  const amount = `  ${formatTokens(context.tokens)} of ${formatTokens(context.window)}`;
+  return line.width + amount.length <= width ? line.add(amount, 90) : line;
+}
+
 function renderSection(title: string, text: string | undefined, width: number): Line[] {
   const plain = plainText(text ?? "");
   if (!plain) return [];
@@ -60,9 +73,9 @@ function renderSection(title: string, text: string | undefined, width: number): 
 
 /** What is known about the selected row, most urgent first. */
 export function renderDetails(row: DashboardRow, width: number, now: number): Line[] {
-  const { icon, label, color } = STATE_STYLE[row.state];
+  const { icon, color } = STATE_STYLE[row.state];
   const age = formatAge(row.since, now);
-  const title = truncate(`${icon} ${HEADLINES[row.state] ?? label}`, width - age.length - 3);
+  const title = truncate(`${icon} ${HEADLINES[row.state] ?? STATE_LABEL[row.state]}`, width - age.length - 3);
   const lines = [new Line().add("▌ ", color).add(title, 1, color).to(width - age.length).add(age, color)];
   for (const text of wrap(plainText(row.detail), width - 2, 5)) lines.push(new Line().add("▌ ", color).add(text));
   if (row.state === "attention") lines.push(new Line().add("▌ ", color).add("⏎ opens the session to answer", 90));
@@ -85,6 +98,7 @@ export function renderDetails(row: DashboardRow, width: number, now: number): Li
       ["running", card.status === "exited" ? undefined : formatAge(card.startedAt, now)],
     ];
     lines.push(new Line(), heading("Session"));
+    if (card.context) lines.push(renderContext(card.context, width));
     for (const [name, value] of facts) {
       if (value) lines.push(new Line().add("  ").add(name.padEnd(9), 90).add(truncate(plainText(value), width - 11)));
     }

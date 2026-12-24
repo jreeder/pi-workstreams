@@ -10,7 +10,7 @@ import { listProjects, recordProject } from "../src/core/projects.ts";
 import { listWorkstreams } from "../src/core/schema/parser.ts";
 import { createWorkstream } from "../src/core/schema/writer.ts";
 import { StatusCardStore, type ListedStatusCard } from "../src/core/status/cards.ts";
-import { buildDashboard, hideStopped, type ProjectWorkstreams } from "../src/dashboard/model.ts";
+import { buildDashboard, filterRows, hideStopped, type ProjectWorkstreams } from "../src/dashboard/model.ts";
 import { textWidth } from "../src/dashboard/text.ts";
 import { renderDashboard } from "../src/dashboard/view.ts";
 
@@ -123,9 +123,36 @@ test("stopped workstreams are hidden while there is anything else to show", asyn
   assert.equal(busy.hiddenStopped, 1);
 });
 
+test("a filter finds rows by name, project and state, also stopped ones", async (t) => {
+  const dir = tempDir(t);
+  const one = await makeProject(join(dir, "one"), ["alpha", "beta"]);
+  const two = await makeProject(join(dir, "two"), ["alpha"]);
+  const model = buildDashboard([one, two], [makeCard({ root: two.config.root, status: "error" })], []);
+  const find = (filter: string) => {
+    const { waiting, projects } = filterRows(model, filter);
+    return [...waiting, ...projects.flatMap((p) => p.rows)].map((r) => r.key.split("\n").at(-1));
+  };
+  assert.deepEqual(find("ALPH"), ["sess", "alpha"]);
+  assert.deepEqual(find("one alpha"), ["alpha"]);
+  assert.deepEqual(find("stopped"), ["alpha", "beta"]);
+  assert.deepEqual(find("needs"), ["sess"]);
+  assert.deepEqual(find("gamma"), []);
+});
+
+test("context use is in the list, and in the narrow one when it is high", () => {
+  const session = (id: string, tokens: number) => makeCard({ id, workstream: id, context: { tokens, window: 200_000 } });
+  const model = buildDashboard([], [session("low", 40_000), session("high", 160_000)], []);
+  const draw = (width: number, details = false) =>
+    renderDashboard(model, { selectedKey: "high", details, footer: undefined, now: 0, width, height: 20 }).join("\n");
+  assert.match(draw(120), /ctx 20%[^]*ctx 80%/);
+  assert.doesNotMatch(draw(44), /ctx 20%/);
+  assert.match(draw(44), /ctx 80%/);
+  assert.match(draw(120, true).replace(/\x1b\[[0-9;]*m/g, ""), /context +80% +160k of 200k/);
+});
+
 test("every line fits the terminal, with and without details", async (t) => {
   const project = await makeProject(tempDir(t), ["alpha", "beta"]);
-  const card = { root: project.config.root, activity: `日本語 ✅ ${"long ".repeat(40)}`, model: "m" };
+  const card = { root: project.config.root, activity: `日本語 ✅ ${"long ".repeat(40)}`, model: "m", context: { tokens: 95, window: 100 } };
   const model = buildDashboard(
     [project],
     [makeCard({ ...card, id: "a", status: "attention", waitingFor: { kind: "confirm", title: card.activity, since: 0 } }), makeCard({ ...card, id: "b", workstream: "beta", status: "working" })],
@@ -205,7 +232,16 @@ test("from the dashboard, a session starts with its own project's environment", 
   const type = (...keys: string[]) => run(home, "tmux", "send-keys", "-t", "here:0", ...keys);
 
   await waitFor("both projects", () => /~\/here[^]*alpha[^]*~\/there[^]*beta/.test(screen()));
-  type("Down", "o");
+  assert.match(screen(), /╮\n[^]*╯\n/, "The right edge is drawn");
+  type("-l", "/two");
+  await waitFor("no match", () => screen().includes('Nothing matches "two"'));
+  type("Escape");
+  await waitFor("both projects again", () => screen().includes("~/there"));
+  type("-l", "/there");
+  await waitFor("the filtered list", () => screen().includes("beta") && !screen().includes("alpha"));
+  type("Enter");
+  await waitFor("the filter to be applied", () => screen().includes("Esc show all"));
+  type("o");
   await waitFor("the prompt input", () => screen().includes("Task for beta"));
   type("-l", "Do it");
   await waitFor("the typed prompt", () => screen().includes("Do it"));
@@ -278,7 +314,7 @@ test("the side pane follows the chosen session", { skip }, async (t) => {
   const panes = () => run("list-panes", "-t", "proj:0", "-F", "#{pane_left} #{pane_width} #{pane_active} #{pane_id}").trim().split("\n");
   await waitFor("the finished session", () => run("capture-pane", "-p", "-t", "side:0").includes("✓ alpha"));
   await waitFor("the client", () => run("list-clients").includes("side"));
-  run("send-keys", "-t", "side:0", "Enter");
+  run("send-keys", "-t", "side:0", "n");
   await waitFor("the pane next to the session", () => /^0 44 0 /.test(panes()[0]!) && /^45 115 1 /.test(panes()[1] ?? ""));
   assert.match(run("list-clients", "-F", "#{session_name}"), /^proj$/m);
   await waitFor("the first side pane to quit", () => !run("list-sessions").includes("side"));

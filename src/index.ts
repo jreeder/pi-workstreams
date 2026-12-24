@@ -187,6 +187,7 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
   pi.on("session_compact", async (event, ctx) => {
     currentCtx = ctx;
     store.markCompacted(event.compactionEntry.id);
+    store.setSessionContext(ctx);
     refreshUi(ctx);
   });
 
@@ -219,6 +220,9 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
   let lastRunError: string | undefined;
   pi.on("agent_start", async () => {
     store.startRun();
+  });
+  pi.on("turn_end", async (_event, ctx) => {
+    store.setSessionContext(ctx);
   });
   pi.on("agent_end", async (event) => {
     const lastAssistant = event.messages.findLast((m) => m.role === "assistant");

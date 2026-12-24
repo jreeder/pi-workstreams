@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 import { renderDetails } from "./details.ts";
-import type { DashboardModel, DashboardRow, RowState } from "./model.ts";
-import { formatAge, progressBar, shortenHome, STATE_STYLE } from "./parts.ts";
+import { STATE_LABEL, type DashboardModel, type DashboardRow, type RowState } from "./model.ts";
+import { describeContextUse, formatAge, progressBar, shortenHome, STATE_STYLE } from "./parts.ts";
 import { fit, Line, plainText, textWidth, truncate, wrap } from "./text.ts";
 
 export interface ViewState {
@@ -10,6 +10,8 @@ export interface ViewState {
   details: boolean;
   /** The last line: a message, or the prompt being typed. Without it, the keys. */
   footer: string | undefined;
+  /** What the rows were filtered by. */
+  filter?: string;
   now: number;
   width: number;
   height: number;
@@ -21,6 +23,7 @@ export interface ViewState {
 const NARROW_BELOW = 100;
 const LIST_WIDTH_WITH_DETAILS = 47;
 const MAX_SLUG_WIDTH = 32;
+const CONTEXT_WIDTH = 10;
 
 interface Body {
   lines: Line[];
@@ -42,33 +45,35 @@ function countStates(model: DashboardModel): Array<{ states: RowState[]; text: s
   ].filter((c) => c.count > 0);
 }
 
-function renderKeys(view: ViewState, hiddenStopped: number | undefined): string {
+function renderKeys(view: ViewState, hiddenStopped: number | undefined): string[] {
   const keys: Array<[string, string]> = [
     ["⏎", "go"],
     ["␣", view.details ? "close" : "details"],
+    ["n", "next"],
     ["o", "start"],
+    view.filter && !view.details ? ["Esc", "show all"] : ["/", "filter"],
     ...(hiddenStopped === 0 ? [] : [["s", hiddenStopped ? "all" : "running"] as [string, string]]),
     ["q", "quit"],
   ];
-  const line = new Line();
+  const lines = [new Line()];
   for (const [key, text] of keys) {
-    const gap = line.width === 0 ? " " : "  ";
-    if (line.width + gap.length + key.length + 1 + text.length > view.width) break;
-    line.add(gap).add(key, 36).add(` ${text}`, 90);
+    if (lines.at(-1)!.width + 3 + key.length + text.length > view.width) lines.push(new Line());
+    const line = lines.at(-1)!;
+    line.add(line.width === 0 ? " " : "  ").add(key, 36).add(` ${text}`, 90);
   }
-  return line.toString();
+  return lines.map(String);
 }
 
 /** One line per row. In a list narrower than the terminal, only what identifies it. */
 function renderWideRow(
   row: DashboardRow,
-  options: { selected: boolean; slugWidth: number; width: number; now: number; compact: boolean; showProject: boolean },
+  options: { selected: boolean; slugWidth: number; width: number; now: number; compact: boolean; showProject: boolean; showContext: boolean },
 ): Line {
-  const { icon, label, color } = STATE_STYLE[row.state];
+  const { icon, color } = STATE_STYLE[row.state];
   const { selected, compact, width } = options;
   const quiet = row.state === "stopped";
   const line = new Line().add(selected ? "▌" : " ", 36).add(" ").add(icon, color).add(" ");
-  if (!compact) line.add(fit(label, 9), color);
+  if (!compact) line.add(fit(STATE_LABEL[row.state], 9), color);
   const bar = row.totalTasks ? progressBar(row.doneTasks ?? 0, row.totalTasks, compact ? 8 : 10, quiet ? 90 : color) : new Line();
   const age = formatAge(row.since, options.now);
   if (compact) {
@@ -78,8 +83,13 @@ function renderWideRow(
   line.add(fit(rowName(row), options.slugWidth), ...(selected ? [1] : quiet ? [90] : [])).add("  ");
   const start = line.width;
   line.append(bar).to(start + 10);
-  line.add((row.totalTasks ? `${row.doneTasks}/${row.totalTasks}` : "").padStart(8), 90).add(age.padStart(6), color).add("   ");
-  if (options.showProject) line.add(`${plainText(basename(row.projectDir))}  `, 90);
+  line.add((row.totalTasks ? `${row.doneTasks}/${row.totalTasks}` : "").padStart(8), 90);
+  if (options.showContext) {
+    const use = row.card?.context && describeContextUse(row.card.context);
+    line.add((use ? `ctx ${use.percent}%` : "").padStart(CONTEXT_WIDTH), use?.color ?? 90);
+  }
+  line.add(age.padStart(6), color).add("   ");
+  if (options.showProject) line.add(`${truncate(plainText(basename(row.projectDir)), Math.max(0, width - line.width - 3))}  `, 90);
   const detail = truncate(plainText(row.detail), width - line.width - 1);
   return row.state === "idle" || quiet ? line.add(detail, 90) : line.add(detail);
 }
@@ -95,13 +105,18 @@ function renderNarrowRow(row: DashboardRow, options: { selected: boolean; width:
   const text = [plainText(basename(row.projectDir)), plainText(row.detail)].filter(Boolean).join(" · ");
   const isQuestion = row.state === "attention" && row.detail;
   const second = edge().add("  ");
-  second.add(truncate(isQuestion ? plainText(row.detail) : text, width - second.width - 1), isQuestion ? color : 90);
+  const use = row.card?.context && describeContextUse(row.card.context);
+  const context = use?.isHigh ? `ctx ${use.percent}%` : "";
+  const room = width - second.width - 1 - (context ? context.length + 1 : 0);
+  second.add(truncate(isQuestion ? plainText(row.detail) : text, room), isQuestion ? color : 90);
+  if (use && context) second.to(width - 1 - context.length).add(context, use.color);
   return [first, second];
 }
 
 function renderList(model: DashboardModel, view: ViewState, width: number, compact: boolean): Body {
   const all = [...model.waiting, ...model.projects.flatMap((p) => p.rows)];
   const slugWidth = Math.min(MAX_SLUG_WIDTH, Math.max(0, ...all.map((r) => textWidth(rowName(r)))));
+  const showContext = all.some((r) => r.card?.context);
   const body: Body = { lines: [], selected: [0, 0] };
   const addSection = (title: string, codes: number[], rows: DashboardRow[], showProject: boolean) => {
     if (body.lines.length > 0) body.lines.push(new Line());
@@ -109,7 +124,7 @@ function renderList(model: DashboardModel, view: ViewState, width: number, compa
     for (const row of rows) {
       const selected = row.key === view.selectedKey;
       if (selected) body.selected = [body.lines.length, body.lines.length];
-      body.lines.push(renderWideRow(row, { selected, slugWidth, width, now: view.now, compact, showProject }));
+      body.lines.push(renderWideRow(row, { selected, slugWidth, width, now: view.now, compact, showProject, showContext }));
     }
   };
   if (model.waiting.length > 0) addSection("Needs you", [1, 33], model.waiting, true);
@@ -158,7 +173,9 @@ function frame(title: Line, note: Line, content: Line[], width: number, color: n
   ];
 }
 
-function renderHiddenCount(model: DashboardModel): string {
+/** What the list leaves out. */
+function renderListNote(model: DashboardModel, view: ViewState, width: number): string {
+  if (view.filter) return truncate(`/${view.filter}`, width);
   return model.hiddenStopped ? `${model.hiddenStopped} stopped hidden` : "";
 }
 
@@ -184,8 +201,8 @@ function renderNarrow(model: DashboardModel, view: ViewState, selected: Dashboar
     const { icon, color } = STATE_STYLE[states[0]!];
     header.add(`${icon} ${count}`, 1, color).add("   ");
   }
-  const hidden = renderHiddenCount(model);
-  if (header.width + hidden.length < width) header.to(width - 1 - hidden.length).add(hidden, 90);
+  const note = renderListNote(model, view, Math.max(0, width - header.width - 1));
+  if (header.width + textWidth(note) < width) header.to(width - 1 - textWidth(note)).add(note, view.filter ? 36 : 90);
   return [header, new Line().add("─".repeat(width), 90), ...scroll(renderNarrowList(model, view, width), height)];
 }
 
@@ -199,8 +216,8 @@ function renderWide(model: DashboardModel, view: ViewState, selected: DashboardR
     for (const { states, text, count } of countStates(model)) counts.add(`${count} ${text} `, STATE_STYLE[states[0]!].color).add(" ");
     title.to(listWidth - 4 - counts.width, "─", 90).append(counts);
   }
-  const hidden = renderHiddenCount(model);
-  const note = hidden ? new Line().add(` ${hidden} `, 90) : new Line();
+  const text = renderListNote(model, view, listWidth - 6);
+  const note = text ? new Line().add(` ${text} `, view.filter ? 36 : 90) : new Line();
   const list = scroll(renderList(model, view, listWidth - 2, open), height);
   const left = frame(title, note, list, listWidth, 90);
   if (!open) return left;
@@ -220,10 +237,12 @@ export function renderDashboard(model: DashboardModel, view: ViewState): string[
   const rows = selectableRows(model, view);
   const selected = rows.find((r) => r.key === view.selectedKey);
   // A message can be longer than a side pane is wide.
-  const footer = view.footer === undefined ? [renderKeys(view, model.hiddenStopped)] : wrap(view.footer, view.width, 4);
+  const footer = view.footer === undefined ? renderKeys(view, model.hiddenStopped) : wrap(view.footer, view.width, 4);
   const height = view.height - footer.length + 1;
   if (rows.length === 0) {
-    const text = "No workstreams found yet. A project appears here once Pi or ws has run in its folder.";
+    const text = view.filter
+      ? `Nothing matches "${view.filter}".`
+      : "No workstreams found yet. A project appears here once Pi or ws has run in its folder.";
     const intro = wrap(text, view.width, 4);
     return [...intro, ...Array.from({ length: Math.max(0, height - 1 - intro.length) }, () => ""), ...footer].slice(-view.height);
   }

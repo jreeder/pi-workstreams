@@ -12,9 +12,11 @@ export function wsCommand(...args: string[]): string[] {
   return [node, join(PACKAGE_ROOT, "bin", "ws.js"), ...args];
 }
 
-/** Opens `ws side` at the left of a pane. `selected` is the key of the row to start on. */
-export function openSidePane(beside: Target, selected?: string): void {
-  const argv = wsCommand("side", ...(selected === undefined ? [] : [`--select=${selected}`]));
+/** Opens `ws side` at the left of a pane. `start` is what it shows at first: the key of the selected row, and a filter. */
+export function openSidePane(beside: Target, start: { selected?: string; filter?: string } = {}): void {
+  const argv = wsCommand("side");
+  if (start.selected !== undefined) argv.push(`--select=${start.selected}`);
+  if (start.filter) argv.push(`--filter=${start.filter}`);
   const script = createLaunchScript(argv, { manager: beside.manager });
   try {
     managerOf(beside).openBeside(beside, script.path, SIDE_PANE_COLUMNS);

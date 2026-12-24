@@ -1,18 +1,19 @@
 import { homedir } from "node:os";
+import type { ContextUse } from "../core/status/cards.ts";
 import type { RowState } from "./model.ts";
 import { Line } from "./text.ts";
 
 /** The 16 basic colors, so that the terminal's theme decides how they look. */
-export const STATE_STYLE: Record<RowState, { icon: string; label: string; color: number }> = {
-  attention: { icon: "◆", label: "waiting", color: 33 },
-  error: { icon: "✖", label: "error", color: 31 },
-  failed: { icon: "✖", label: "failed", color: 31 },
-  finished: { icon: "✓", label: "finished", color: 36 },
-  working: { icon: "●", label: "working", color: 32 },
-  starting: { icon: "◌", label: "starting", color: 36 },
-  idle: { icon: "○", label: "idle", color: 39 },
-  exited: { icon: "✖", label: "crashed", color: 35 },
-  stopped: { icon: "·", label: "stopped", color: 90 },
+export const STATE_STYLE: Record<RowState, { icon: string; color: number }> = {
+  attention: { icon: "◆", color: 33 },
+  error: { icon: "✖", color: 31 },
+  failed: { icon: "✖", color: 31 },
+  finished: { icon: "✓", color: 36 },
+  working: { icon: "●", color: 32 },
+  starting: { icon: "◌", color: 36 },
+  idle: { icon: "○", color: 39 },
+  exited: { icon: "✖", color: 35 },
+  stopped: { icon: "·", color: 90 },
 };
 
 export function formatAge(since: number | undefined, now: number): string {
@@ -35,4 +36,10 @@ export function progressBar(done: number, total: number, width: number, color: n
   if (filled > 0) line.add("━".repeat(filled), color);
   if (filled < width) line.add("─".repeat(width - filled), 90);
   return line;
+}
+
+/** With the limits and colors of Pi's own footer. */
+export function describeContextUse({ tokens, window }: ContextUse): { percent: number; isHigh: boolean; color: number } {
+  const percent = Math.round((tokens / window) * 100);
+  return { percent, isHigh: percent > 70, color: percent > 90 ? 31 : percent > 70 ? 33 : 90 };
 }

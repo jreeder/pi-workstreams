@@ -8,6 +8,12 @@ export const STATUS_CARD_FORMAT_VERSION = 1;
 /** `attention` means the session is blocked until the user answers a prompt. */
 export type SessionStatus = "working" | "idle" | "attention" | "error";
 
+/** How much of the model's context window the conversation takes up. */
+export interface ContextUse {
+  tokens: number;
+  window: number;
+}
+
 export interface WaitingFor {
   kind: string;
   title?: string;
@@ -32,6 +38,8 @@ export interface StatusCard {
   /** Epoch ms of the last change to this card. */
   lastActivity: number;
   status: SessionStatus;
+  /** Epoch ms when `status` last changed. */
+  statusSince?: number;
   /** First line of the prompt that started the latest run. */
   activity?: string;
   waitingFor?: WaitingFor;
@@ -44,6 +52,8 @@ export interface StatusCard {
   cwd: string;
   branch?: string;
   model?: string;
+  /** Updated after every turn. Not set until the model has answered, also after a compaction. */
+  context?: ContextUse;
   sessionFile?: string;
   /** Workstreams root directory. */
   root: string;

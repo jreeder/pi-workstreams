@@ -29,6 +29,7 @@ async function main(): Promise<void> {
       detach: { type: "boolean", short: "d" },
       once: { type: "boolean" },
       select: { type: "string" },
+      filter: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -42,7 +43,12 @@ async function main(): Promise<void> {
   const [command, slug, ...task] = positionals;
   const interactive = process.stdin.isTTY === true && process.stdout.isTTY === true;
   if ((command === undefined || command === "side") && interactive) {
-    await runDashboard({ once: values.once === true, side: command === "side", selected: values.select });
+    await runDashboard({
+      once: values.once === true,
+      side: command === "side",
+      selected: values.select,
+      filter: values.filter,
+    });
     process.exit(); // Don't wait for a session that is still starting
   }
   if (command !== "start" || !slug) throw new Error(USAGE);
