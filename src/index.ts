@@ -9,7 +9,8 @@ import {
 } from "./core/config.ts";
 import { recordProject } from "./core/projects.ts";
 import { linkShellCommand } from "./launch/link.ts";
-import { showNotification } from "./launch/notify.ts";
+import { notifyThroughTerminal, notifyWithCommand, type Notification } from "./launch/notify.ts";
+import { findHost } from "./mux/host.ts";
 import { setHostMutationRunner } from "./core/schema/writer.ts";
 import { SessionNotifier } from "./state/notifier.ts";
 import {
@@ -57,10 +58,15 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
   const startNotifying = () => {
     const { events, command } = loadNotifySettings();
     if (events.size === 0) return;
-    const notifier = new SessionNotifier({
-      events,
-      show: (notification) => showNotification(notification, command, (message) => currentCtx?.ui.notify(message, "warning")),
-    });
+    const { manager } = findHost();
+    // They notify the user themselves, from the status that Pi reports to them.
+    if (manager === "herdr" || manager === "rex") return;
+    const onError = (reason: string) => currentCtx?.ui.notify(`Could not show a notification: ${reason}`, "warning");
+    const show = (notification: Notification) => {
+      if (command) notifyWithCommand(notification, command, onError);
+      else notifyThroughTerminal(notification, manager === "tmux").catch((err: Error) => onError(err.message));
+    };
+    const notifier = new SessionNotifier({ events, show });
     // Not ctx.ui.onTerminalInput: in fullscreen mode, Pi keeps focus events to itself.
     const onInput = (data: Buffer | string) => notifier.handleInput(String(data));
     process.stdin.on("data", onInput);

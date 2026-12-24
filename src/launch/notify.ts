@@ -1,35 +1,64 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { constants } from "node:fs";
+import { open } from "node:fs/promises";
+import { promisify } from "node:util";
 
 export interface Notification {
   title: string;
   body: string;
 }
 
-/** AppleScript gets the texts as arguments, so nothing in them can run as code. */
-const APPLESCRIPT = ["on run argv", "display notification (item 2 of argv) with title (item 1 of argv)", "end run"];
+const CONTROL_CHARS = /[\x00-\x1f\x7f-\x9f]+/g;
 
-function defaultCommand(): string[] {
-  if (process.platform === "darwin") return ["osascript", ...APPLESCRIPT.flatMap((line) => ["-e", line]), "{{title}}", "{{body}}"];
-  return ["notify-send", "--app-name=Pi", "--", "{{title}}", "{{body}}"];
+/** OSC 9, which Ghostty, iTerm2, kitty, WezTerm and Rex show as a desktop notification. Others ignore it. */
+function formatForTerminal({ title, body }: Notification): string {
+  const text = [title, body].filter(Boolean).join(": ").replace(CONTROL_CHARS, " ");
+  return `\x1b]9;${text}\x1b\\`;
 }
 
-/** Shows a desktop notification. `onError` is only for the user's own command, since not every machine has a default one. */
-export function showNotification(
-  { title, body }: Notification,
-  command: string[] | undefined,
-  onError: (message: string) => void,
-): void {
+/** The terminal that the user last used tmux in, or undefined if none is attached. */
+async function findTmuxClient(): Promise<string | undefined> {
+  const { stdout } = await promisify(execFile)("tmux", ["list-clients", "-F", "#{client_control_mode} #{client_activity} #{client_tty}"]);
+  const clients = stdout
+    .trim()
+    .split("\n")
+    .map((line) => line.split(" "))
+    .filter(([controlMode, , tty]) => controlMode === "0" && tty);
+  return clients.sort((a, b) => Number(b[1]) - Number(a[1]))[0]?.[2];
+}
+
+/**
+ * Lets the user's terminal show a notification. tmux drops these from hidden
+ * panes unless it is configured otherwise, so in tmux it goes to the terminal
+ * that tmux itself runs in.
+ */
+export async function notifyThroughTerminal(notification: Notification, inTmux: boolean): Promise<void> {
+  const sequence = formatForTerminal(notification);
+  if (!inTmux) {
+    process.stdout.write(sequence);
+    return;
+  }
+  const tty = await findTmuxClient();
+  if (!tty) return;
+  // Without waiting, in case the user paused the terminal with Ctrl+S
+  const file = await open(tty, constants.O_WRONLY | constants.O_NOCTTY | constants.O_NONBLOCK);
+  try {
+    await file.write(sequence);
+  } finally {
+    await file.close();
+  }
+}
+
+/** Runs the user's own notification program. */
+export function notifyWithCommand({ title, body }: Notification, command: string[], onError: (message: string) => void): void {
   const texts: Record<string, string> = { "{{title}}": title, "{{body}}": body };
-  const [program = "", ...args] = (command ?? defaultCommand()).map((part) =>
+  const [program = "", ...args] = command.map((part) =>
     part.replace(/\{\{(?:title|body)\}\}/g, (placeholder) => texts[placeholder]!),
   );
-  const fail = (reason: string) => {
-    if (command) onError(`Could not show a notification: ${reason}`);
-  };
   const child = spawn(program, args, { stdio: "ignore", detached: true });
-  child.on("error", (err) => fail(err.message));
+  child.on("error", (err) => onError(err.message));
   child.on("exit", (code) => {
-    if (code) fail(`${program} exited with code ${code}`);
+    if (code) onError(`${program} exited with code ${code}`);
   });
   child.unref();
 }

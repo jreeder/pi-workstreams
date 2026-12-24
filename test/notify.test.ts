@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { loadNotifySettings, NOTIFY_EVENTS, type NotifyEvent } from "../src/core/config.ts";
-import { showNotification } from "../src/launch/notify.ts";
+import { notifyThroughTerminal, notifyWithCommand } from "../src/launch/notify.ts";
 import { SessionNotifier } from "../src/state/notifier.ts";
 
 function setup(t: TestContext, events: readonly NotifyEvent[] = NOTIFY_EVENTS) {
@@ -91,13 +91,21 @@ test("a custom command gets the texts as they are, and its failure is reported",
   const text = "$(touch x) \"{{title}}\" 'q'";
   const errors: string[] = [];
   const write = ["node", "-e", "require('fs').writeFileSync(process.argv[1], process.argv[2])", file, "{{title}}|{{body}}"];
-  showNotification({ title: "alpha", body: text }, write, (m) => errors.push(m));
-  showNotification({ title: "alpha", body: text }, ["ws-no-such-program"], (m) => errors.push(m));
+  notifyWithCommand({ title: "alpha", body: text }, write, (m) => errors.push(m));
+  notifyWithCommand({ title: "alpha", body: text }, ["ws-no-such-program"], (m) => errors.push(m));
   for (let i = 0; i < 100 && (!existsSync(file) || errors.length === 0); i++) await sleep(50);
   await sleep(50);
   assert.equal(readFileSync(file, "utf8"), `alpha|${text}`);
   assert.equal(errors.length, 1);
   assert.match(errors[0]!, /ws-no-such-program/);
+});
+
+test("a plain terminal gets one escape sequence, whatever the texts contain", async (t) => {
+  const written: unknown[] = [];
+  t.mock.method(process.stdout, "write", (chunk: unknown) => written.push(chunk) > 0);
+  await notifyThroughTerminal({ title: "alpha failed", body: "a\x1b\\\x07\nb" }, false);
+  t.mock.restoreAll();
+  assert.deepEqual(written, ["\x1b]9;alpha failed: a \\ b\x1b\\"]);
 });
 
 test("notify settings: on by default, off, or chosen", (t) => {

@@ -294,7 +294,7 @@ export type NotifyEvent = (typeof NOTIFY_EVENTS)[number];
 
 export interface NotifySettings {
   events: ReadonlySet<NotifyEvent>;
-  /** Replaces the system's own notifications. */
+  /** Used instead of the terminal's own notifications. */
   command?: string[];
 }
 
