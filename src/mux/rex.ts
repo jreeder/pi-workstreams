@@ -200,15 +200,20 @@ export const rex: SessionManager = {
     if (block) run(["block", "close", "-s", block.session, block.id]);
   },
 
-  openBeside(target, script, columns) {
+  openBeside(target, script, { columns, focus }) {
     const block = findBlock(target);
     if (!block) throw new RexError(`The Rex terminal in ${target.session} was closed.`);
     const size = JSON.parse(run(["block", "call", "-s", block.session, "-b", block.id, "size"])) as { columns: number };
     const percent = Math.max(1, Math.min(50, Math.round((columns / size.columns) * 100)));
     run([
       ...["split", "-s", block.session, "-b", block.id, "--split=left", "--ratio", String(percent)],
-      ...["--focus=false", "--shell", "none", "--", "/bin/sh", script],
+      ...[`--focus=${focus}`, "--shell", "none", "--", "/bin/sh", script],
     ]);
+  },
+
+  getPane(id) {
+    const block = listBlocks().find((b) => b.id === id);
+    return block && toTarget(block);
   },
 
   findPane(pids) {

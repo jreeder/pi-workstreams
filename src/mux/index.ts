@@ -39,6 +39,15 @@ export function findPaneOfProcess(pid: number): Target | undefined {
   return manager && MANAGERS[manager].findPane(pids);
 }
 
+/** Finds a pane by its manager and the id that this manager gave it, such as `tmux:%3`. */
+export function getPane(name: string): Target {
+  const [, kind = "", id = ""] = /^([^:]*):(.*)$/.exec(name) ?? [];
+  if (!Object.hasOwn(MANAGERS, kind)) throw new Error(`"${name}" is not a pane. Give it as tmux:ID, herdr:ID or rex:ID.`);
+  const pane = MANAGERS[kind as SessionManagerKind].getPane(id);
+  if (!pane) throw new Error(`There is no pane ${id} in ${kind}.`);
+  return pane;
+}
+
 /** Shows the target without taking over this terminal. False if this process runs somewhere else. */
 export function switchToWindow(target: Target): boolean {
   if (findHost().manager !== target.manager) return false;

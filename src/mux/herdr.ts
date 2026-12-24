@@ -120,6 +120,10 @@ function findProjectWorkspace(cwd: string, root: string): string | undefined {
   );
 }
 
+function toTarget(pane: Pane): Target {
+  return { manager: "herdr", id: pane.tab_id, pane: pane.pane_id, session: workspaceLabel(pane.workspace_id) };
+}
+
 function focus(target: Target): void {
   if (target.pane) {
     try {
@@ -183,7 +187,7 @@ export const herdr: SessionManager = {
     if (window.pane) run(["pane", "close", window.pane]);
   },
 
-  openBeside(target, script, columns) {
+  openBeside(target, script, { columns, focus }) {
     if (!target.pane) throw new Error("herdr did not say which pane to open the side pane next to.");
     const { layout } = query<{ layout: { focused_pane_id?: string; panes: Array<{ pane_id: string; rect: { width: number } }> } }>([
       ...["pane", "layout", "--pane", target.pane],
@@ -197,7 +201,7 @@ export const herdr: SessionManager = {
     try {
       run(["pane", "swap", "--source-pane", pane.pane_id, "--target-pane", target.pane]);
       // The swap moves the focus to the new pane.
-      if (layout.focused_pane_id === target.pane) run(["pane", "focus", "--direction", "right", "--pane", pane.pane_id]);
+      if (!focus && layout.focused_pane_id === target.pane) run(["pane", "focus", "--direction", "right", "--pane", pane.pane_id]);
       run(["pane", "run", pane.pane_id, `/bin/sh '${script.replaceAll("'", `'\\''`)}'; exit`]);
     } catch (err) {
       run(["pane", "close", pane.pane_id]);
@@ -205,10 +209,14 @@ export const herdr: SessionManager = {
     }
   },
 
+  getPane(id) {
+    const pane = listPanes().find((p) => p.pane_id === id);
+    return pane && toTarget(pane);
+  },
+
   findPane(pids) {
     const pane = listPanes().find((p) => pids.includes(readProcessesOf(p.pane_id)?.shell_pid ?? -1));
-    if (!pane) return undefined;
-    return { manager: "herdr", id: pane.tab_id, pane: pane.pane_id, session: workspaceLabel(pane.workspace_id) };
+    return pane && toTarget(pane);
   },
 
   switchTo: focus,

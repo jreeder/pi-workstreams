@@ -3,7 +3,7 @@ import { listWorkstreams } from "../core/schema/parser.ts";
 import { StatusCardStore } from "../core/status/cards.ts";
 import { sendPrompt } from "../core/status/prompts.ts";
 import { startInBackground } from "../launch/start.ts";
-import { openSidePane } from "../launch/side-pane.ts";
+import { openSidePane, registerSidePane } from "../launch/side-pane.ts";
 import { attachWindow, findPaneOfProcess, listWorkstreamWindows, managerOf, switchToWindow, type Target } from "../mux/index.ts";
 import { buildDashboard, filterRows, hideStopped, type DashboardModel, type DashboardRow, type ProjectWorkstreams } from "./model.ts";
 import { plainText } from "./text.ts";
@@ -350,5 +350,10 @@ class Dashboard {
 
 /** Shows the workstreams and sessions of every project until the user quits, or with `once`, goes to a session. */
 export async function runDashboard(options: DashboardOptions): Promise<void> {
-  await new Dashboard(options).run();
+  const unregister = options.side ? registerSidePane() : undefined;
+  try {
+    await new Dashboard(options).run();
+  } finally {
+    unregister?.();
+  }
 }
