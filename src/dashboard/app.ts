@@ -1,6 +1,7 @@
 import { listProjects } from "../core/projects.ts";
 import { listWorkstreams } from "../core/schema/parser.ts";
 import { StatusCardStore } from "../core/status/cards.ts";
+import { sendPrompt } from "../core/status/prompts.ts";
 import { startInBackground } from "../launch/start.ts";
 import { openSidePane } from "../launch/side-pane.ts";
 import { attachWindow, findPaneOfProcess, listWorkstreamWindows, managerOf, switchToWindow, type Target } from "../mux/index.ts";
@@ -215,7 +216,7 @@ class Dashboard {
     else if (key === "o" && row) {
       if (row.pid !== undefined || row.state === "starting") this.message = `${row.slug} is already running. Press Enter to go to it.`;
       else this.askForTask(row);
-    }
+    } else if (key === "p" && row) this.askForPrompt(row);
   }
 
   private setFilter(filter: string): void {
@@ -239,6 +240,41 @@ class Dashboard {
       text: "",
       onSubmit: (text) => void this.start(row, text.trim() || undefined),
     };
+  }
+
+  private askForPrompt(row: DashboardRow): void {
+    if (row.pid === undefined || !row.card) {
+      this.message =
+        row.state === "starting" ? `${row.slug} is still starting.` : `${row.slug} has no session. Press o to start one with a task.`;
+      return;
+    }
+    if (row.state === "attention") {
+      this.message = `${row.slug} is waiting for an answer. Press Enter to go to it.`;
+      return;
+    }
+    this.input = {
+      label: this.options.side ? "Prompt: " : `Prompt for ${plainText(row.slug)} (Esc cancels): `,
+      text: "",
+      onSubmit: (text) => {
+        if (text.trim()) void this.send(row, text.trim());
+      },
+    };
+  }
+
+  private async send(row: DashboardRow, text: string): Promise<void> {
+    this.message = `Sending to ${row.slug}…`;
+    try {
+      const working = this.cards.list().find((c) => c.id === row.key)?.status === "working";
+      if (!(await sendPrompt(row.key, text))) {
+        this.message = `Not sent: ${row.slug} didn't respond. It may be compacting, or need a restart after an update.`;
+      } else {
+        this.message = working ? `Sent to ${row.slug}. It follows when the current run ends.` : `Sent to ${row.slug}.`;
+        this.cards.markSeen(row.key);
+      }
+    } catch (err) {
+      this.message = errorText(err);
+    }
+    this.render();
   }
 
   /** The one after the last session shown, so that pressing the key again goes through all of them. */
