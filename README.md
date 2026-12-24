@@ -247,6 +247,35 @@ You can also open it from inside Pi, with `/ws all`, `Ctrl+Alt+O`, or `A` in `/w
 - **Side pane in another one,** such as a Rex pane beside a pane with tmux or herdr: the side pane stays, and tmux or herdr switches to the session. With several tmux terminals open, that is the one you used last.
 - **Side pane in a plain terminal:** works like the normal dashboard.
 
+## Notifications
+
+A session bound to a workstream gets your attention when a dialog waits for your answer (`attention`), a run failed (`error`), or a run and its subagents finished (`finished`). Who tells you depends on what the session runs in:
+
+| Session runs in | Notification |
+| :--- | :--- |
+| herdr | herdr's own. They are off until you set `delivery` under `[ui.toast]` in its config |
+| Rex | Rex's own, set in the Rex app under Settings > Notifications > Program Activity |
+| tmux or a plain terminal | From this extension, shown by your terminal app |
+
+In herdr and Rex, this extension stays quiet, so nothing is shown twice. If herdr runs inside tmux or Rex, herdr decides.
+
+Elsewhere it asks the terminal to show the notification (OSC 9). Ghostty, iTerm2, kitty and WezTerm can, and Rex when tmux runs in it. Other terminals ignore it. In tmux it goes to the terminal you used last, also from hidden windows, and needs no tmux setting.
+
+It waits 3 seconds first, and skips what is over by then. A focused session counts as you being there. Inside tmux, Pi learns the focus only with `set -g focus-events on` in `~/.tmux.conf`. Without it, having typed in the session in the last 30 seconds counts instead, so a short run can finish without a notification.
+
+To choose the events or use a program of your own, set `notify` in `~/.pi/agent/settings.json`. `false` turns this extension's notifications off. Restart Pi or run `/reload` afterwards.
+
+```json
+{
+  "workstreams": {
+    "notify": {
+      "events": ["attention", "error"],
+      "command": ["my-notifier", "{{title}}", "{{body}}"]
+    }
+  }
+}
+```
+
 ## Status Cards
 
 A session bound to a workstream writes `~/.pi/ws/status/<session-id>.json` whenever its state changes, and deletes it on exit. Other tools can read the directory.

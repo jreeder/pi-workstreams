@@ -4,7 +4,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { buildDefaultConfigForRoot, discoverWorkstreamsConfig } from "../core/config.ts";
 import type { Workstream, WorkstreamsProjectConfig } from "../core/schema/model.ts";
 import { findWorkstreamBySlug, listWorkstreams } from "../core/schema/parser.ts";
-import type { ContextUse, SessionStatus, WaitingFor } from "../core/status/cards.ts";
+import type { ContextUse, SessionStatus, StatusCard, WaitingFor } from "../core/status/cards.ts";
 import { readProcessStart } from "../core/status/process.ts";
 import { TrackerRegistry } from "../core/trackers/registry.ts";
 import { formatWorktree, listWorktrees, type WorkstreamWorktree } from "../core/worktrees.ts";
@@ -204,6 +204,8 @@ export class WorkstreamSessionStore {
   private shownStatus: { status: SessionStatus; since: number } | undefined;
   private hasRunningSubagents = false;
   private lastWrittenCard: string | null = null;
+  /** Called when the status card changes, and with undefined when the session has none. */
+  onCardChange: ((card: Omit<StatusCard, "formatVersion" | "lastActivity"> | undefined) => void) | undefined;
   private readonly processStart = readProcessStart(process.pid);
   private readonly processStartedAt = Math.round(Date.now() - process.uptime() * 1000);
   private readonly listeners = new Set<StoreListener>();
@@ -324,6 +326,7 @@ export class WorkstreamSessionStore {
     if (!this.boundSlug || !this.config) {
       this.presence.cards.remove(sessionId);
       this.lastWrittenCard = null;
+      this.onCardChange?.(undefined);
       return;
     }
     // An error stays visible: the user may have to act on it.
@@ -351,6 +354,7 @@ export class WorkstreamSessionStore {
     if (serialized === this.lastWrittenCard) return;
     this.presence.cards.write(card);
     this.lastWrittenCard = serialized;
+    this.onCardChange?.(card);
   }
 
   subscribe(listener: StoreListener): () => void {

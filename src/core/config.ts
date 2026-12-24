@@ -52,6 +52,7 @@ interface RawWorkstreamsSettingsBlock {
   linkWs?: unknown;
   sessionManager?: unknown;
   finish?: unknown;
+  notify?: unknown;
 }
 
 export interface RawProjectConfigFile {
@@ -286,6 +287,32 @@ export function loadSessionManager(agentDir: string = getAgentConfigDir()): "tmu
   if (manager === "auto") return undefined;
   if (manager === "tmux" || manager === "herdr" || manager === "rex") return manager;
   throw new Error('"workstreams.sessionManager" in settings.json must be "auto", "tmux", "herdr" or "rex".');
+}
+
+export const NOTIFY_EVENTS = ["attention", "error", "finished"] as const;
+export type NotifyEvent = (typeof NOTIFY_EVENTS)[number];
+
+export interface NotifySettings {
+  events: ReadonlySet<NotifyEvent>;
+  /** Used instead of the terminal's own notifications. */
+  command?: string[];
+}
+
+/** When and how to notify the user. Read only from the user's own settings, for the same reason as `loadLaunchCommand`. */
+export function loadNotifySettings(agentDir: string = getAgentConfigDir()): NotifySettings {
+  const notify = extractSettingsBlock(join(agentDir, "settings.json"))?.notify ?? true;
+  if (notify === true) return { events: new Set(NOTIFY_EVENTS) };
+  if (notify === false) return { events: new Set() };
+  if (!isPlainObject(notify)) throw new Error('"workstreams.notify" in settings.json must be true, false or an object.');
+  const { events = NOTIFY_EVENTS, command } = notify;
+  if (!Array.isArray(events) || !events.every((event) => NOTIFY_EVENTS.includes(event))) {
+    throw new Error('"workstreams.notify.events" in settings.json can contain "attention", "error" and "finished".');
+  }
+  if (command === undefined) return { events: new Set(events) };
+  if (Array.isArray(command) && command.length > 0 && command.every((part) => typeof part === "string")) {
+    return { events: new Set(events), command };
+  }
+  throw new Error('"workstreams.notify.command" in settings.json must be a non-empty array of strings.');
 }
 
 /** Whether to put the `ws` shell command on PATH. Read only from the user's own settings. */

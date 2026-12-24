@@ -4,11 +4,15 @@ import type { KeyId } from "@earendil-works/pi-tui";
 import { registerWorkstreamCommands } from "./commands.ts";
 import {
   formatShortcutHint,
+  loadNotifySettings,
   loadWorkstreamUserSettings,
 } from "./core/config.ts";
 import { recordProject } from "./core/projects.ts";
 import { linkShellCommand } from "./launch/link.ts";
+import { notifyThroughTerminal, notifyWithCommand, type Notification } from "./launch/notify.ts";
+import { findHost } from "./mux/host.ts";
 import { setHostMutationRunner } from "./core/schema/writer.ts";
+import { SessionNotifier } from "./state/notifier.ts";
 import {
   suggestWorkstreamForWorkspace,
   WorkstreamSessionStore,
@@ -36,6 +40,7 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
   const widget = new WorkstreamWidgetController(store, toggleWidgetShortcutHint);
   let currentCtx: ExtensionContext | undefined;
   let stopWatchingInput: (() => void) | undefined;
+  let stopNotifying: (() => void) | undefined;
 
   const refreshUi = (ctx?: ExtensionContext) => {
     const activeCtx = ctx ?? currentCtx;
@@ -49,6 +54,31 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
   store.subscribe(() => {
     refreshUi();
   });
+
+  const startNotifying = () => {
+    const { events, command } = loadNotifySettings();
+    if (events.size === 0) return;
+    const { manager } = findHost();
+    // They notify the user themselves, from the status that Pi reports to them.
+    if (manager === "herdr" || manager === "rex") return;
+    const onError = (reason: string) => currentCtx?.ui.notify(`Could not show a notification: ${reason}`, "warning");
+    const show = (notification: Notification) => {
+      if (command) notifyWithCommand(notification, command, onError);
+      else notifyThroughTerminal(notification, manager === "tmux").catch((err: Error) => onError(err.message));
+    };
+    const notifier = new SessionNotifier({ events, show });
+    // Not ctx.ui.onTerminalInput: in fullscreen mode, Pi keeps focus events to itself.
+    const onInput = (data: Buffer | string) => notifier.handleInput(String(data));
+    process.stdin.on("data", onInput);
+    store.onCardChange = (card) => notifier.update(card);
+    stopNotifying = () => {
+      process.stdin.off("data", onInput);
+      // Listening made it flow. Without Pi's own listener, that would keep the process alive.
+      if (process.stdin.listenerCount("data") === 0) process.stdin.pause();
+      store.onCardChange = undefined;
+      notifier.dispose();
+    };
+  };
 
   // Allow other extensions to register custom issue tracker adapters via pi.events
   pi.events.on("workstreams:register-tracker", (payload: unknown) => {
@@ -139,6 +169,11 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
         if (!NOT_FROM_USER.test(data)) store.markSeen();
         return undefined;
       });
+      try {
+        startNotifying();
+      } catch (err) {
+        ctx.ui.notify(err instanceof Error ? err.message : String(err), "warning");
+      }
     }
     // Subagents survive a reload or a resumed session.
     subagents.refresh();
@@ -194,6 +229,7 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
   pi.on("session_shutdown", async () => {
     widget.clear();
     stopWatchingInput?.();
+    stopNotifying?.();
     subagents.dispose();
     programStatus.dispose();
     store.dispose();
