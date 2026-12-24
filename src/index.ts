@@ -104,7 +104,8 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
   // Register tool, commands, entry renderers
   const reportSender = new ReportSender(pi);
   const reportReceiver = new ReportReceiver(pi);
-  store.onRunState = (state) => reportSender.update(state);
+  store.onRunState = (state) => reportSender.updateRun(state);
+  store.subscribe((snap) => reportSender.updateWorkstreams(snap.workstreams));
   registerWorkstreamTool(pi, store, { sender: reportSender, receiver: reportReceiver });
   registerWorkstreamCommands(pi, store);
   registerWorkstreamEntryRenderers(pi);
@@ -168,7 +169,7 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
       }
     }
 
-    reportSender.attach(ctx, store.getSnapshot().boundSlug);
+    reportSender.attach(ctx, store.getSnapshot());
     store.reportsBack = reportSender.isLinked;
 
     refreshUi(ctx);

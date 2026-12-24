@@ -27,7 +27,7 @@ export interface StartOptions {
   task?: string;
   /** An agent asked for this session, so it always gets a task, and can't start sessions itself. */
   startedByAgent?: boolean;
-  /** Id of the session that gets a report when the new one finishes or fails. */
+  /** Id of the session that gets a report when the new one completes a phase or fails. */
   reportTo?: string;
   /** Makes this Pi session let go of the workstream. Without it, a workstream that this session works on is refused. */
   release?: () => void;
@@ -123,5 +123,5 @@ export async function startInBackground(options: StartOptions): Promise<string> 
   const outcome = (await waitUntilReady(window))
     ? `Started '${window.slug}' in ${place}.`
     : `Opened '${window.slug}' in ${place}, but Pi isn't ready yet. It may be waiting for an answer, such as project trust.`;
-  return options.reportTo ? `${outcome} You get a message here when it finishes or fails.` : outcome;
+  return options.reportTo ? `${outcome} You get a message here when it completes a phase of its plan or fails.` : outcome;
 }

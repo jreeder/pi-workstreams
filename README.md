@@ -169,8 +169,9 @@ To start Pi with other arguments, set the command in `~/.pi/agent/settings.json`
 
 When the agent starts a session with the `workstream` tool, the new session reports back to it. No other package is needed.
 
-- **Report back:** when the new session's first run ends, together with its subagents, its last answer arrives in the session that started it. If that run fails, the error arrives, and later the answer once a run succeeds.
-- **Later work:** if you go on with the new session yourself, its runs are not reported. Its agent can still send a report (`action: "report"`), on its own or when you ask for it. That also replaces the automatic report if it is sent during the first run.
+- **Phases:** the session that started it gets a report when `plan.md` shows another phase as completed, which means that all its tasks are checked off. The report has the agent's last answer if the run ends within a minute, or else the title of the latest entry in `status.md`. Archiving the workstream with open phases is reported too.
+- **Issues:** a failed run is reported with its error. If the next runs fail too, that isn't repeated until one succeeds. An agent that is blocked sends a report itself (`action: "report"`), and you can ask it to send one at any time.
+- **Not reported:** runs that end without completing a phase, such as ones that end with a plan or while you talk with the agent.
 - **Delivery:** a report starts a new run, or follows when the current one ends. If the receiving session is closed, the report waits up to 7 days. It is then shown when you resume the session, and read by the agent with your next prompt.
 - **Check:** `action: "session_status"` lists the other sessions of the project. With a `slug`, it adds the last answer, the error or the open question of that workstream's session.
 - **Wait:** `action: "session_wait"` with `slugs` holds the agent's run until all these sessions are done, or one needs help: it waits for you, failed, crashed or was closed. It stops after `timeoutMinutes` (default 10), or when you press `Esc`. A result that the agent got this way is not reported again.

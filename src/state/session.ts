@@ -71,7 +71,7 @@ export function formatTailContextNotice(
   }
   if (options.reportsBack) {
     lines.push(
-      "Another session's agent started this one. It gets your last answer when your first run ends, so end it with the outcome and anything you need. Work after that is not reported by itself: use the `workstream` tool's `report` when it changes the outcome.",
+      "Another session's agent started this one. It is told when a phase in plan.md is completed or a run fails, so check off tasks as soon as they are done. Use the `workstream` tool's `report` only when you are blocked.",
     );
   }
   lines.push(
@@ -226,7 +226,7 @@ export class WorkstreamSessionStore {
   onCardChange: ((card: Omit<StatusCard, "formatVersion" | "lastActivity"> | undefined) => void) | undefined;
   /** Called when the run state may have changed. */
   onRunState: ((state: RunState) => void) | undefined;
-  /** The agent's last answer goes to the session that started this one. */
+  /** Another session's agent started this one and gets reports from it. */
   reportsBack = false;
   private readonly processStart = readProcessStart(process.pid);
   private readonly processStartedAt = Math.round(Date.now() - process.uptime() * 1000);

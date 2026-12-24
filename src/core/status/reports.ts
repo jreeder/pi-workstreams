@@ -9,10 +9,10 @@ export interface SessionReport {
   from: string;
   /** The workstream it was started for. */
   workstream: string;
-  /** `update` was written by the agent. The others are sent when a run ends, with its last answer or its error. */
-  outcome: "finished" | "failed" | "update";
+  /** `phase`: a phase of the plan was completed. `failed`: a run ended with an error. `update`: written by the agent. */
+  outcome: "phase" | "failed" | "update";
   text: string;
-  /** Epoch ms when that run ended, as in `runEndedAt`. Not set for an `update`. */
+  /** Epoch ms when the run whose answer or error is in `text` ended, as in `runEndedAt`. */
   endedAt?: number;
   /** Epoch ms. */
   sentAt: number;

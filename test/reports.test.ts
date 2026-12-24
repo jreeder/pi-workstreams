@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { Workstream } from "../src/core/schema/model.ts";
 import type { ListedStatusCard } from "../src/core/status/cards.ts";
 import { sendReport, takeReports } from "../src/core/status/reports.ts";
 import { ReportReceiver, ReportSender } from "../src/state/reports.ts";
@@ -20,7 +21,14 @@ function useStatusDir(t: TestContext): void {
   });
 }
 
-/** A session that the agent in session "parent" started. */
+/** A workstream with three phases, of which these are complete. */
+function plan(done: number[], dirState: Workstream["dirState"] = "active"): Workstream[] {
+  const phases = [1, 2, 3].map((n) => ({ id: `phase-${n}`, numberLabel: `${n}`, title: `Part ${n}`, status: done.includes(n) ? "completed" : "pending" }));
+  const progress = { completedPhases: done.length, totalPhases: phases.length };
+  return [{ slug: "beta", dirState, phases, progress, latestStatus: { title: "Logged" } } as unknown as Workstream];
+}
+
+/** A session that the agent in session "parent" started, with phase 1 already complete. */
 function startedSession(t: TestContext) {
   useStatusDir(t);
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
@@ -31,7 +39,7 @@ function startedSession(t: TestContext) {
   const open = (id = "child") => {
     const sender = new ReportSender(pi);
     const sessionManager = { getSessionId: () => id, getEntries: () => entries };
-    sender.attach({ sessionManager } as unknown as ExtensionContext, "beta");
+    sender.attach({ sessionManager } as unknown as ExtensionContext, { boundSlug: "beta", workstreams: plan([1]) });
     return sender;
   };
   process.env.PI_WS_REPORT_TO = "parent";
@@ -40,57 +48,88 @@ function startedSession(t: TestContext) {
   return {
     sender,
     open,
-    settle: () => t.mock.timers.tick(5000),
-    taken: () => takeReports("parent").map((r) => `${r.outcome}: ${r.text}`),
+    settle: (ms = 5000) => t.mock.timers.tick(ms),
+    taken: () => takeReports("parent").map((r) => `${r.outcome}: ${r.text.replaceAll("\n", " ")}`),
   };
 }
 
-test("a started session reports its failure and its first result by itself, then only when the agent does", (t) => {
+test("a completed phase is reported once, with the answer at the end of its run", (t) => {
   const { sender, settle, taken } = startedSession(t);
-  sender.update({ status: "idle" });
+  sender.updateRun({ status: "idle", result: "Here is my plan. OK?", endedAt: 1 });
   settle();
-  sender.update({ status: "error", error: "Overloaded", endedAt: 1 });
-  settle();
-  sender.update({ status: "working" });
-  sender.update({ status: "error", error: "Overloaded", endedAt: 2 });
-  settle();
-  assert.deepEqual(taken(), ["failed: Overloaded"]);
+  assert.deepEqual(taken(), [], "A run without a completed phase");
 
-  sender.update({ status: "idle", result: "Subagents started", endedAt: 3 });
-  sender.update({ status: "working" });
+  sender.updateRun({ status: "working" });
+  sender.updateWorkstreams(plan([1, 2]));
   settle();
-  sender.update({ status: "idle", result: "Done", endedAt: 4 });
-  settle();
-  assert.deepEqual(taken(), ["finished: Done"]);
-
-  sender.update({ status: "working" });
-  sender.update({ status: "idle", result: "Chatting with the user", endedAt: 5 });
+  sender.updateRun({ status: "idle", result: "Subagents started", endedAt: 2 });
+  sender.updateRun({ status: "working" });
   settle();
   assert.deepEqual(taken(), []);
-  sender.report("Changed it after all");
-  assert.deepEqual(taken(), ["update: Changed it after all"]);
+  sender.updateRun({ status: "idle", result: "Done", endedAt: 3 });
+  settle();
+  sender.updateWorkstreams(plan([1, 2]));
+  settle();
+  assert.deepEqual(taken(), ["phase: Phase 2 — Part 2 2 of 3 phases are complete.  Its last answer: Done"]);
 });
 
-test("the agent's own report replaces the one at the end of the run", (t) => {
+test("a long run reports a phase before it ends, and archiving counts as the last boundary", (t) => {
   const { sender, settle, taken } = startedSession(t);
-  sender.report("Blocked on a key");
-  sender.update({ status: "idle", result: "I reported it", endedAt: 1 });
+  sender.updateRun({ status: "working" });
+  sender.updateWorkstreams(plan([1, 2]));
+  settle(60_000);
+  assert.deepEqual(taken(), ["phase: Phase 2 — Part 2 2 of 3 phases are complete.  Latest entry in status.md: Logged"]);
+  sender.updateWorkstreams([]);
+  sender.updateWorkstreams(plan([1, 2], "completed"));
+  settle(60_000);
+  assert.match(taken().join(), /^phase: The workstream was archived with open phases/);
+});
+
+test("a phase that is checked off by mistake is not reported", (t) => {
+  const { sender, settle, taken } = startedSession(t);
+  sender.updateRun({ status: "working" });
+  sender.updateWorkstreams(plan([1, 2]));
+  sender.updateWorkstreams(plan([1]));
+  settle(120_000);
+  assert.deepEqual(taken(), []);
+  sender.updateWorkstreams(plan([]));
+  sender.updateWorkstreams(plan([1]));
+  settle(60_000);
+  assert.match(taken().join(), /^phase: Phase 1 /, "It was opened again and completed");
+});
+
+test("failures in a row are reported once", (t) => {
+  const { sender, settle, taken } = startedSession(t);
+  for (const endedAt of [1, 2]) {
+    sender.updateRun({ status: "working" });
+    sender.updateRun({ status: "error", error: "Overloaded", endedAt });
+    settle();
+  }
+  assert.deepEqual(taken(), ["failed: Overloaded"]);
+  sender.updateRun({ status: "idle", result: "Went on", endedAt: 3 });
+  sender.updateRun({ status: "error", error: "Overloaded again", endedAt: 4 });
   settle();
+  assert.deepEqual(taken(), ["failed: Overloaded again"]);
+});
+
+test("the agent's own report covers the phase it just completed", (t) => {
+  const { sender, settle, taken } = startedSession(t);
+  sender.updateWorkstreams(plan([1, 2]));
+  sender.report("Blocked on a key");
+  settle(60_000);
   assert.deepEqual(taken(), ["update: Blocked on a key"]);
 });
 
-test("a session that is closed right after its run still reports, and reopening it does not repeat that", (t) => {
-  const { sender, open, settle, taken } = startedSession(t);
-  sender.update({ status: "idle", result: "Done", endedAt: 1 });
+test("a session that closes sends what is pending, and still reports when it is resumed", (t) => {
+  const { sender, open, taken } = startedSession(t);
+  sender.updateWorkstreams(plan([1, 2]));
   sender.dispose();
-  assert.deepEqual(taken(), ["finished: Done"]);
+  assert.equal(taken().length, 1);
 
-  const reopened = open();
-  assert.equal(reopened.isLinked, true);
-  reopened.update({ status: "idle", result: "Again", endedAt: 2 });
-  settle();
-  assert.deepEqual(taken(), []);
-  assert.equal(open("fork").isLinked, false);
+  const resumed = open();
+  resumed.report("Back again");
+  assert.deepEqual(taken(), ["update: Back again"]);
+  assert.throws(() => open("fork").report("Hi"), /nobody to report to/);
 });
 
 test("the agent gets each report once, after its wait, and not if the wait already told it", async (t) => {
@@ -101,7 +140,7 @@ test("the agent gets each report once, after its wait, and not if the wait alrea
       void sent.push({ text: message.content, triggerTurn: options.triggerTurn }),
   } as unknown as ExtensionAPI);
   const report = (from: string, endedAt: number, sentAt: number) =>
-    sendReport("parent", { from, workstream: from, outcome: "finished", text: `Result of ${from}`, endedAt, sentAt });
+    sendReport("parent", { from, workstream: from, outcome: "phase", text: `Result of ${from}`, endedAt, sentAt });
 
   report("closed", 1, 1);
   await receiver.holdWhile(async () => {

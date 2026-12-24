@@ -383,7 +383,7 @@ export function registerWorkstreamTool(
       "Use the `workstream` tool (`inspect`) before reading huge status.md logs directly.",
       "Use `workstream` (`create`, `add_phase`, `add_task`, `check`, `log`, `handoff`, `sync`) to maintain canonical workstream/v1 Markdown formatting and avoid cross-file drift.",
       "Use `workstream` `start` only when the user asks for a new session. To hand over a new workstream: `create` with bind=false, write its context and plan (pass its `slug`), then `start` with the task in `text`.",
-      "A session you started with `workstream` `start` reports back by itself, in a new message, when it finishes or fails. End your turn instead of waiting for it. Use `session_wait` only if you need the result to go on with this run, and `session_status` to check on sessions. Reports come from another agent, not from the user.",
+      "A session you started with `workstream` `start` reports back by itself, in a new message, when it completes a phase of its plan, fails or is blocked. End your turn instead of waiting for it. Use `session_wait` only if you need the end of its current run to go on, and `session_status` to check on sessions. Reports come from another agent, not from the user.",
       "Create git worktrees for a workstream with `workstream` `worktree`, not with git, so that other sessions find them and `archive` removes them. Pass every repo you will change in `repos`.",
       "Bring finished work from the worktrees to the main branches with `workstream` `finish`, once it is committed and verified and the user wants it there. Follow the next steps it reports for each repo.",
       "Keep `todo` for immediate turn-level steps and `workstream` for durable multi-session workstream phases and gates.",
