@@ -2,14 +2,15 @@ import { listProjects } from "../core/projects.ts";
 import { listWorkstreams } from "../core/schema/parser.ts";
 import { StatusCardStore } from "../core/status/cards.ts";
 import { startInBackground } from "../launch/start.ts";
-import { attachWindow, findPaneOfProcess, listWorkstreamWindows, switchToWindow, type Target } from "../mux/index.ts";
-import { buildDashboard, selectableRows, type DashboardModel, type DashboardRow, type ProjectWorkstreams } from "./model.ts";
-import { plainText, renderDashboard } from "./view.ts";
+import { openSidePane } from "../launch/side-pane.ts";
+import { attachWindow, findPaneOfProcess, listWorkstreamWindows, managerOf, switchToWindow, type Target } from "../mux/index.ts";
+import { buildDashboard, hideStopped, type DashboardModel, type DashboardRow, type ProjectWorkstreams } from "./model.ts";
+import { plainText } from "./text.ts";
+import { renderDashboard, selectableRows } from "./view.ts";
 
 const REFRESH_MS = 1000;
 /** Reading every workstream's documents costs more than reading status cards, and they change less often. */
 const DOCS_REFRESH_MS = 5000;
-const HELP = "\x1b[90m↑/↓ select   ⏎ go to session   o start   q quit\x1b[0m";
 
 const ENTER_SCREEN = "\x1b[?1049h\x1b[?25l\x1b[?7l"; // Alternate screen, no cursor, cut off long lines
 const LEAVE_SCREEN = "\x1b[?7h\x1b[?25h\x1b[?1049l";
@@ -18,23 +19,34 @@ function errorText(err: unknown): string {
   return plainText(err instanceof Error ? err.message : String(err));
 }
 
+export interface DashboardOptions {
+  /** Quit after going to a session. For a dashboard opened from Pi, whose pane should show Pi again. */
+  once: boolean;
+  /** Draw the narrow list, and show sessions next to it. */
+  side: boolean;
+  /** Key of the row to start on. */
+  selected?: string;
+}
+
 class Dashboard {
   private readonly cards = new StatusCardStore();
   private projects: ProjectWorkstreams[] = [];
   private projectsReadAt = 0;
   private model: DashboardModel = { waiting: [], projects: [] };
   private selectedKey: string | undefined;
+  private showDetails = false;
+  private showStopped = false;
   private message = "";
   /** The task being typed for a session that is about to start. */
   private startInput: { row: DashboardRow; text: string } | undefined;
   private timer: NodeJS.Timeout | undefined;
   private finish: () => void = () => {};
   private onScreen = false;
-  /** Quit after going to a session. For a dashboard opened from Pi, whose pane should show Pi again. */
-  private readonly once: boolean;
+  private readonly options: DashboardOptions;
 
-  constructor(options: { once: boolean }) {
-    this.once = options.once;
+  constructor(options: DashboardOptions) {
+    this.options = options;
+    this.selectedKey = options.selected;
   }
 
   async run(): Promise<void> {
@@ -91,15 +103,23 @@ class Dashboard {
       }));
       this.projectsReadAt = Date.now();
     }
-    this.model = buildDashboard(this.projects, this.cards.list(), listWorkstreamWindows());
-    const rows = selectableRows(this.model);
-    if (!rows.some((r) => r.key === this.selectedKey)) this.selectedKey = rows[0]?.key;
+    const model = buildDashboard(this.projects, this.cards.list(), listWorkstreamWindows());
+    this.model = this.showStopped ? model : hideStopped(model);
+    const rows = this.rows();
+    if (!rows.some((r) => r.key === this.selectedKey)) {
+      this.selectedKey = rows[0]?.key;
+      this.showDetails = false; // They were about another row
+    }
     this.render();
   }
 
-  private renderFooter(): string {
-    if (!this.startInput) return this.message || HELP;
-    const label = `Task for ${plainText(this.startInput.row.slug)} (optional, Esc cancels): `;
+  private rows(): DashboardRow[] {
+    return selectableRows(this.model, { narrow: this.options.side, width: process.stdout.columns });
+  }
+
+  private renderFooter(): string | undefined {
+    if (!this.startInput) return this.message || undefined;
+    const label = this.options.side ? "Task: " : `Task for ${plainText(this.startInput.row.slug)} (optional, Esc cancels): `;
     // Keep the end of a long prompt in view, because that is where the user types.
     const room = Math.max(1, process.stdout.columns - label.length - 1);
     return `${label}${[...this.startInput.text].slice(-room).join("")}█`;
@@ -109,8 +129,11 @@ class Dashboard {
     if (!this.onScreen) return; // A start can finish after the user quit
     const lines = renderDashboard(this.model, {
       selectedKey: this.selectedKey,
+      details: this.showDetails,
       footer: this.renderFooter(),
       now: Date.now(),
+      narrow: this.options.side,
+      width: process.stdout.columns,
       height: process.stdout.rows,
     });
     process.stdout.write(`\x1b[H${lines.map((line) => `${line}\x1b[K`).join("\r\n")}`);
@@ -138,13 +161,18 @@ class Dashboard {
 
   private handleKey(key: string): void {
     this.message = "";
-    const rows = selectableRows(this.model);
+    const rows = this.rows();
     const index = rows.findIndex((r) => r.key === this.selectedKey);
     const row = rows[index];
     if (key === "q" || key === "\x03") this.finish();
     else if (key === "\x1b[A" || key === "\x1bOA" || key === "k") this.selectedKey = rows[Math.max(0, index - 1)]?.key;
     else if (key === "\x1b[B" || key === "\x1bOB" || key === "j") {
       this.selectedKey = rows[Math.min(rows.length - 1, index + 1)]?.key;
+    } else if (key === " ") this.showDetails = !this.showDetails && row !== undefined;
+    else if (key === "\x1b") this.showDetails = false;
+    else if (key === "s") {
+      this.showStopped = !this.showStopped;
+      this.refresh();
     } else if (key === "\r" && row) this.goTo(row);
     else if (key === "o" && row) {
       if (row.pid !== undefined || row.state === "starting") this.message = `${row.slug} is already running. Press Enter to go to it.`;
@@ -153,20 +181,23 @@ class Dashboard {
   }
 
   private goTo(row: DashboardRow): void {
-    if (this.once && row.pid === process.ppid) return this.finish(); // The Pi session underneath
     try {
       const target = row.window ?? (row.pid === undefined ? undefined : findPaneOfProcess(row.pid));
-      if (target) this.show(target);
+      if (this.options.once && row.pid === process.ppid) this.finish(); // The Pi session underneath
+      else if (target) this.show(target, row);
       else if (row.pid === undefined) this.message = `${row.slug} has no session. Press o to start one.`;
       else this.message = `${row.slug} runs outside tmux, herdr and Rex (pid ${row.pid}), so it can't be shown from here.`;
+      if (row.state === "finished" && !this.message) this.cards.markSeen(row.key);
     } catch (err) {
       this.message = errorText(err);
     }
   }
 
-  private show(target: Target): void {
+  private show(target: Target, row: DashboardRow): void {
+    const own = this.options.side ? findPaneOfProcess(process.pid) : undefined;
+    if (own) return this.showBeside(target, own, row);
     if (switchToWindow(target)) {
-      if (this.once) this.finish();
+      if (this.options.once) this.finish();
       return;
     }
     this.leave();
@@ -175,6 +206,16 @@ class Dashboard {
     } finally {
       this.enter();
     }
+  }
+
+  /** Keeps the side pane next to the session that is shown. */
+  private showBeside(target: Target, own: Target, row: DashboardRow): void {
+    managerOf(target).switchTo(target);
+    // In another session manager, the session appears in the pane that shows that one.
+    if (own.manager !== target.manager || own.id === target.id) return;
+    // A new side pane instead of moving this one, because Rex can't move a pane to another session.
+    openSidePane(target, row.key);
+    this.finish();
   }
 
   private async start(row: DashboardRow, task: string | undefined): Promise<void> {
@@ -195,6 +236,6 @@ class Dashboard {
 }
 
 /** Shows the workstreams and sessions of every project until the user quits, or with `once`, goes to a session. */
-export async function runDashboard(options: { once: boolean }): Promise<void> {
+export async function runDashboard(options: DashboardOptions): Promise<void> {
   await new Dashboard(options).run();
 }

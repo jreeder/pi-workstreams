@@ -183,6 +183,28 @@ export const herdr: SessionManager = {
     if (window.pane) run(["pane", "close", window.pane]);
   },
 
+  openBeside(target, script, columns) {
+    if (!target.pane) throw new Error("herdr did not say which pane to open the side pane next to.");
+    const { layout } = query<{ layout: { focused_pane_id?: string; panes: Array<{ pane_id: string; rect: { width: number } }> } }>([
+      ...["pane", "layout", "--pane", target.pane],
+    ]);
+    const width = layout.panes.find((p) => p.pane_id === target.pane)?.rect.width ?? columns * 3;
+    // herdr only splits to the right, so the two change places afterwards.
+    const { pane } = query<{ pane: Pane }>([
+      ...["pane", "split", target.pane, "--direction", "right", "--no-focus"],
+      ...["--ratio", Math.min(0.5, columns / width).toFixed(3)],
+    ]);
+    try {
+      run(["pane", "swap", "--source-pane", pane.pane_id, "--target-pane", target.pane]);
+      // The swap moves the focus to the new pane.
+      if (layout.focused_pane_id === target.pane) run(["pane", "focus", "--direction", "right", "--pane", pane.pane_id]);
+      run(["pane", "run", pane.pane_id, `/bin/sh '${script.replaceAll("'", `'\\''`)}'; exit`]);
+    } catch (err) {
+      run(["pane", "close", pane.pane_id]);
+      throw err;
+    }
+  },
+
   findPane(pids) {
     const pane = listPanes().find((p) => pids.includes(readProcessesOf(p.pane_id)?.shell_pid ?? -1));
     if (!pane) return undefined;

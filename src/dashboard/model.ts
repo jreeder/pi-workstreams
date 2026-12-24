@@ -4,11 +4,12 @@ import type { ListedStatusCard } from "../core/status/cards.ts";
 import type { ManagedWindow } from "../mux/index.ts";
 
 /**
+ * `finished`: idle, and the user has not looked at the session since its run ended.
  * `starting`: its window is open, but Pi has not reported in.
  * `failed`: Pi exited with an error, which its window still shows.
  * `stopped`: no session.
  */
-export type RowState = ListedStatusCard["status"] | "starting" | "failed" | "stopped";
+export type RowState = ListedStatusCard["status"] | "finished" | "starting" | "failed" | "stopped";
 
 export interface DashboardRow {
   /** Stays the same across refreshes. */
@@ -24,11 +25,17 @@ export interface DashboardRow {
   detail: string;
   pid?: number;
   window?: ManagedWindow;
+  /** Where the session runs, if that is not the project folder. */
+  folder?: string;
+  workstream?: Workstream;
+  card?: ListedStatusCard;
 }
 
 export interface DashboardModel {
   waiting: DashboardRow[];
   projects: Array<{ dir: string; rows: DashboardRow[] }>;
+  /** Stopped workstreams that were left out. */
+  hiddenStopped?: number;
 }
 
 export interface ProjectWorkstreams {
@@ -37,10 +44,11 @@ export interface ProjectWorkstreams {
   workstreams: Workstream[];
 }
 
-const NEEDS_USER: ReadonlySet<RowState> = new Set(["attention", "error", "failed"]);
+const NEEDS_USER: ReadonlySet<RowState> = new Set(["attention", "error", "failed", "finished"]);
 
 function describeSession(card: ListedStatusCard): string {
   if (card.status === "attention") return card.waitingFor?.title ?? "Waiting for your answer";
+  if (card.status === "error" && card.error) return card.error;
   return [card.subagentsRunning && "Subagents running", card.activity].filter(Boolean).join(" · ");
 }
 
@@ -62,16 +70,19 @@ function buildWorkstreamRows(
     slug,
     doneTasks: ws?.progress.doneTasks,
     totalTasks: ws?.progress.totalTasks,
+    workstream: ws,
   };
   const live = cards.filter((c) => c.status !== "exited");
   const rows: DashboardRow[] = live.map((card) => ({
     ...base,
     key: card.id,
-    state: card.status,
+    state: card.unseen ? "finished" : card.status,
     sideAgentId: card.sideAgentId,
     since: card.lastActivity,
     detail: describeSession(card),
     pid: card.pid,
+    folder: resolve(card.cwd) === resolve(projectDir) ? undefined : card.cwd,
+    card,
   }));
   if (live.some((c) => !c.sideAgentId)) return rows;
 
@@ -83,14 +94,14 @@ function buildWorkstreamRows(
     const detail = window.dead ? "Pi exited while starting" : "Pi isn't ready; it may be asking for project trust";
     rows.unshift({ ...lead, state: window.dead ? "failed" : "starting", detail, window });
   } else if (crashed) {
-    rows.unshift({ ...lead, state: "exited", since: crashed.lastActivity, detail: describeSession(crashed) });
+    rows.unshift({ ...lead, state: "exited", since: crashed.lastActivity, detail: describeSession(crashed), card: crashed });
   } else if (ws) {
     rows.unshift({ ...lead, state: "stopped", detail: describeStopped(ws) });
   }
   return rows;
 }
 
-/** Sessions that need the user come first, longest wait first. The rest are grouped by project folder. */
+/** Sessions that need the user come first, longest wait first, and finished ones after those that are stuck. The rest are grouped by project folder. */
 export function buildDashboard(
   projects: ProjectWorkstreams[],
   cards: ListedStatusCard[],
@@ -132,11 +143,17 @@ export function buildDashboard(
     others.sort((a, b) => Number(a.state === "stopped") - Number(b.state === "stopped"));
     if (others.length > 0) grouped.push({ dir, rows: others });
   }
-  waiting.sort((a, b) => (a.since ?? 0) - (b.since ?? 0));
+  waiting.sort((a, b) => Number(a.state === "finished") - Number(b.state === "finished") || (a.since ?? 0) - (b.since ?? 0));
   grouped.sort((a, b) => a.dir.localeCompare(b.dir));
   return { waiting, projects: grouped };
 }
 
-export function selectableRows(model: DashboardModel): DashboardRow[] {
-  return [...model.waiting, ...model.projects.flatMap((p) => p.rows)];
+/** Leaves out workstreams without a session, unless there is nothing else to show. */
+export function hideStopped(model: DashboardModel): DashboardModel {
+  const projects = model.projects
+    .map((p) => ({ dir: p.dir, rows: p.rows.filter((r) => r.state !== "stopped") }))
+    .filter((p) => p.rows.length > 0);
+  if (model.waiting.length === 0 && projects.length === 0) return { ...model, hiddenStopped: 0 };
+  const count = (list: DashboardModel["projects"]) => list.reduce((sum, p) => sum + p.rows.length, 0);
+  return { waiting: model.waiting, projects, hiddenStopped: count(model.projects) - count(projects) };
 }

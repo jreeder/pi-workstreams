@@ -135,9 +135,18 @@ test(
           handlers.set(name, [...(handlers.get(name) ?? []), handler]);
         },
       } as unknown as ExtensionAPI;
+      let onInput: (data: string) => unknown = () => {};
       const ctx = {
         cwd: dir,
         hasUI: false,
+        mode: "tui",
+        ui: {
+          setWidget: () => {},
+          onTerminalInput: (handler: (data: string) => unknown) => {
+            onInput = handler;
+            return () => {};
+          },
+        },
         model: { id: "test-model" },
         sessionManager: {
           getBranch: () => [],
@@ -151,9 +160,9 @@ test(
       };
       const store = new StatusCardStore({ dir: statusDir });
       const card = () => store.list()[0];
-      const endRun = async (stopReason: string) => {
-        await emit("agent_end", { messages: [{ role: "assistant", stopReason }] });
-        await emit("agent_settled", { aborted: false });
+      const endRun = async (stopReason: string, errorMessage?: string) => {
+        await emit("agent_end", { messages: [{ role: "assistant", stopReason, errorMessage }] });
+        await emit("agent_settled", { aborted: stopReason === "aborted" });
       };
 
       workstreamsExtension(pi);
@@ -177,11 +186,21 @@ test(
       assert.equal(card()?.status, "working");
       assert.equal(card()?.waitingFor, undefined);
 
-      await endRun("error");
+      await endRun("error", "Overloaded");
       assert.equal(card()?.status, "error");
+      assert.equal(card()?.error, "Overloaded");
+      await emit("agent_start");
+      assert.equal(card()?.error, undefined);
+      await endRun("aborted");
+      assert.equal(card()?.unseen, undefined, "The user aborted it");
       await emit("agent_start");
       await endRun("stop");
       assert.equal(card()?.status, "idle");
+      assert.equal(card()?.unseen, true);
+      onInput("\x1b[O");
+      assert.equal(card()?.unseen, true, "Losing focus is not looking");
+      onInput("j");
+      assert.equal(card()?.unseen, undefined);
 
       // A dialog opened by a command waits too; a view the user opened does not.
       await emit("ui_prompt_start", { kind: "confirm", title: "Archive?" });

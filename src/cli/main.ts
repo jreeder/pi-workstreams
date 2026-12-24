@@ -6,9 +6,13 @@ import { startInBackground, startWorkstream } from "../launch/start.ts";
 import { attachWindow } from "../mux/index.ts";
 
 const USAGE = `Usage: ws [--once]
+       ws side
        ws start <slug> [task] [-d]
 
 ws shows the workstreams and Pi sessions of every project on this machine.
+
+ws side shows them in two lines each, for a narrow pane that you keep open.
+Enter then shows the session next to it.
 
 ws start opens a Pi session for a workstream, in the tmux session,
 herdr workspace or Rex session of this folder. If it is already running, it
@@ -24,6 +28,7 @@ async function main(): Promise<void> {
     options: {
       detach: { type: "boolean", short: "d" },
       once: { type: "boolean" },
+      select: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -36,8 +41,8 @@ async function main(): Promise<void> {
 
   const [command, slug, ...task] = positionals;
   const interactive = process.stdin.isTTY === true && process.stdout.isTTY === true;
-  if (command === undefined && interactive) {
-    await runDashboard({ once: values.once === true });
+  if ((command === undefined || command === "side") && interactive) {
+    await runDashboard({ once: values.once === true, side: command === "side", selected: values.select });
     process.exit(); // Don't wait for a session that is still starting
   }
   if (command !== "start" || !slug) throw new Error(USAGE);

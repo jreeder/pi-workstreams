@@ -16,7 +16,7 @@ import {
 import { formatPresenceLabel } from "./core/presence.ts";
 import type { WorkstreamSessionStore } from "./state/session.ts";
 import { draftStatusComment, type TrackerRuntime } from "./core/trackers/types.ts";
-import { openAllProjectsDashboard } from "./ui/all-projects.ts";
+import { openAllProjectsDashboard, openSidePaneFromPi } from "./ui/all-projects.ts";
 import { archiveAndCleanUp, describeArchive } from "./ui/archive.ts";
 import { userDialogs } from "./ui/dialogs.ts";
 import { openWorkstreamDashboard } from "./ui/overlay.ts";
@@ -24,6 +24,7 @@ import { startFromPi } from "./ui/start.ts";
 
 const SUBCOMMANDS: Array<{ value: string; description: string }> = [
   { value: "all", description: "Open the dashboard of all projects on this machine" },
+  { value: "side", description: "Open the dashboard of all projects in a narrow pane next to this session" },
   { value: "use", description: "Bind session to a workstream slug" },
   { value: "start", description: "Open a workstream in its own Pi session: start <slug> [task]" },
   { value: "off", description: "Detach session from active workstream" },
@@ -132,6 +133,11 @@ export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSe
       switch (sub) {
         case "all": {
           await openAllProjectsDashboard(ctx);
+          return;
+        }
+
+        case "side": {
+          openSidePaneFromPi(ctx);
           return;
         }
 

@@ -58,17 +58,17 @@ test("the card shows an idle session as working while its subagents run", async 
     return [card?.status, card?.subagentsRunning];
   };
 
-  store.setRunState("working");
+  store.startRun();
   store.setSubagentsRunning(true);
   assert.deepEqual(status(), ["working", undefined]);
-  store.setRunState("idle");
+  store.endRun({ aborted: false });
   assert.deepEqual(status(), ["working", true]);
   store.startWaiting({ kind: "confirm", title: "Archive?" } as never);
   assert.equal(status()[0], "attention");
   store.stopWaiting();
-  store.setRunState("error");
+  store.endRun({ error: "Overloaded", aborted: false });
   assert.deepEqual(status(), ["error", undefined]);
-  store.setRunState("idle");
+  store.endRun({ aborted: false });
   store.setSubagentsRunning(false);
   assert.deepEqual(status(), ["idle", undefined]);
 });

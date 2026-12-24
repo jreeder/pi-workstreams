@@ -9,8 +9,9 @@ import { buildDefaultConfigForRoot } from "../src/core/config.ts";
 import { listProjects, recordProject } from "../src/core/projects.ts";
 import { listWorkstreams } from "../src/core/schema/parser.ts";
 import { createWorkstream } from "../src/core/schema/writer.ts";
-import type { ListedStatusCard } from "../src/core/status/cards.ts";
-import { buildDashboard, type ProjectWorkstreams } from "../src/dashboard/model.ts";
+import { StatusCardStore, type ListedStatusCard } from "../src/core/status/cards.ts";
+import { buildDashboard, hideStopped, type ProjectWorkstreams } from "../src/dashboard/model.ts";
+import { textWidth } from "../src/dashboard/text.ts";
 import { renderDashboard } from "../src/dashboard/view.ts";
 
 const cli = new URL("../bin/ws.js", import.meta.url).pathname;
@@ -89,12 +90,60 @@ test("the view keeps the selected row visible and strips escape codes from sessi
   const { root } = project.config;
   const model = buildDashboard([project], [makeCard({ id: "evil", root, workstream: "stream-7", activity: "\x1b]0;owned\x07hi" })], []);
   const last = model.projects[0]!.rows.at(-1)!;
-  const view = { footer: "keys", now: 0, height: 10 };
+  const view = { footer: "keys", details: false, now: 0, width: 120, height: 10 };
   const bottom = renderDashboard(model, { ...view, selectedKey: last.key });
   assert.equal(bottom.length, 10);
-  assert.ok(bottom.some((l) => l.includes("▸") && l.includes(last.slug)));
+  assert.ok(bottom.some((l) => l.includes("▌") && l.includes(last.slug)));
   const top = renderDashboard(model, { ...view, selectedKey: "evil" }).join("\n");
   assert.ok(top.includes("hi") && !top.includes("\x1b]") && !top.includes("\x07"));
+});
+
+test("a finished session needs the user until they look at it, after the ones that are stuck", (t) => {
+  let now = 100;
+  const store = new StatusCardStore({ dir: tempDir(t), now: () => now });
+  const session = { pid: process.pid, startedAt: 0, cwd: "/p", root: "/p/workstreams" };
+  store.write({ ...session, id: "done", workstream: "done", status: "idle", finishedAt: 100, activity: "Fix it" });
+  now = 200;
+  store.write({ ...session, id: "broken", workstream: "broken", status: "error", error: "Overloaded", activity: "Fix it" });
+  store.write({ ...session, id: "new", workstream: "new", status: "idle" });
+  const waiting = () => buildDashboard([], store.list(), []).waiting.map((r) => `${r.slug}:${r.state}:${r.detail}`);
+  assert.deepEqual(waiting(), ["broken:error:Overloaded", "done:finished:Fix it"]);
+  store.markSeen("done");
+  assert.deepEqual(waiting(), ["broken:error:Overloaded"]);
+  store.write({ ...session, id: "done", workstream: "done", status: "idle", finishedAt: 300 });
+  assert.equal(waiting().length, 2, "It finished again");
+});
+
+test("stopped workstreams are hidden while there is anything else to show", async (t) => {
+  const project = await makeProject(tempDir(t), ["alpha", "beta"]);
+  const idle = hideStopped(buildDashboard([project], [], []));
+  assert.equal(idle.projects[0]!.rows.length, 2);
+  const busy = hideStopped(buildDashboard([project], [makeCard({ root: project.config.root, status: "working" })], []));
+  assert.deepEqual(busy.projects[0]!.rows.map((r) => r.slug), ["alpha"]);
+  assert.equal(busy.hiddenStopped, 1);
+});
+
+test("every line fits the terminal, with and without details", async (t) => {
+  const project = await makeProject(tempDir(t), ["alpha", "beta"]);
+  const card = { root: project.config.root, activity: `日本語 ✅ ${"long ".repeat(40)}`, model: "m" };
+  const model = buildDashboard(
+    [project],
+    [makeCard({ ...card, id: "a", status: "attention", waitingFor: { kind: "confirm", title: card.activity, since: 0 } }), makeCard({ ...card, id: "b", workstream: "beta", status: "working" })],
+    [],
+  );
+  const strip = (line: string) => line.replace(/\x1b\[[0-9;]*m/g, "");
+  const message = renderDashboard(model, { selectedKey: "a", details: false, footer: `${"word ".repeat(20)}end`, now: 0, width: 44, height: 20 });
+  assert.equal(message.length, 20);
+  assert.match(message.at(-1)!, /end$/, "A long message is wrapped");
+  for (const [width, height] of [[120, 30], [100, 16], [99, 30], [44, 30], [30, 8]] as const) {
+    for (const details of [false, true]) {
+      const lines = renderDashboard(model, { selectedKey: "a", details, footer: undefined, now: 0, width, height }).map(strip);
+      assert.equal(lines.length, height);
+      assert.deepEqual(lines.filter((l) => textWidth(l) > width), [], `${width}x${height}, details ${details}`);
+      assert.equal(lines.some((l) => l.includes("Plan")), details && height > 8, `${width}x${height}, details ${details}`);
+      if (width >= 100) assert.ok(lines.slice(0, -1).every((l) => textWidth(l) === width), "The frame is closed");
+    }
+  }
 });
 
 test("projects are remembered until their workstreams folder is gone", async (t) => {
@@ -201,4 +250,41 @@ test("a dashboard opened from a Pi session goes back to it when its own row is c
   await waitFor(/idle\s+alpha/);
   run("send-keys", "-t", "here:0", "Enter");
   await waitFor(/back in the session, status 0/);
+});
+
+test("the side pane follows the chosen session", { skip }, async (t) => {
+  const home = tempDir(t, () => run("kill-server"));
+  const { config } = await makeProject(join(home, "proj"), ["alpha"]);
+  const { TMUX: _tmux, TMUX_PANE: _pane, PI_WS_STATUS_DIR: _status, ...baseEnv } = process.env;
+  const env = { ...baseEnv, NODE_OPTIONS: "", HOME: home, TMUX_TMPDIR: home };
+  const run = (...args: string[]) => spawnSync("tmux", ["-u", ...args], { cwd: home, env, encoding: "utf8" }).stdout;
+  const session = `const { StatusCardStore } = await import(${JSON.stringify(cardsModule)});
+    new StatusCardStore().write({ id: "alpha", pid: process.pid, startedAt: Date.now(), status: "idle", finishedAt: Date.now(),
+      cwd: process.cwd(), root: ${JSON.stringify(config.root)}, workstream: "alpha" });
+    setInterval(() => {}, 1000);`;
+  run("new-session", "-d", "-s", "side", "-x", "160", "-y", "30", "--", process.execPath, cli, "side");
+  run("new-session", "-d", "-s", "proj", "-x", "160", "-y", "30", "--", process.execPath, "--input-type=module", "-e", session);
+  // The session switches for an attached terminal, which is another tmux here.
+  const client = ["-L", "outer"];
+  spawnSync("tmux", [...client, "-u", "new-session", "-d", "-x", "160", "-y", "30", "--", "env", "-u", "TMUX", "tmux", "attach", "-t", "side"], { env });
+  t.after(() => spawnSync("tmux", [...client, "kill-server"], { env }));
+  const waitFor = async (what: string, check: () => boolean) => {
+    for (let i = 0; i < 80; i++) {
+      if (check()) return;
+      await sleep(100);
+    }
+    assert.fail(`Timed out waiting for ${what}:\n${run("list-panes", "-a")}\n${run("capture-pane", "-p", "-t", "side:0")}`);
+  };
+  const panes = () => run("list-panes", "-t", "proj:0", "-F", "#{pane_left} #{pane_width} #{pane_active} #{pane_id}").trim().split("\n");
+  await waitFor("the finished session", () => run("capture-pane", "-p", "-t", "side:0").includes("✓ alpha"));
+  await waitFor("the client", () => run("list-clients").includes("side"));
+  run("send-keys", "-t", "side:0", "Enter");
+  await waitFor("the pane next to the session", () => /^0 44 0 /.test(panes()[0]!) && /^45 115 1 /.test(panes()[1] ?? ""));
+  assert.match(run("list-clients", "-F", "#{session_name}"), /^proj$/m);
+  await waitFor("the first side pane to quit", () => !run("list-sessions").includes("side"));
+  const side = panes()[0]!.split(" ")[3]!;
+  await waitFor("the session to count as seen", () => run("capture-pane", "-p", "-t", side).includes("○ alpha"));
+  run("send-keys", "-t", side, "Enter");
+  await sleep(500);
+  assert.equal(panes().length, 2, "It is already next to the session");
 });

@@ -23,6 +23,9 @@ import { registerWorkstreamEntryRenderers } from "./ui/renderers.ts";
 import { applyWorkstreamStatusAndTitle } from "./ui/status.ts";
 import { WorkstreamWidgetController } from "./ui/widget.ts";
 
+/** What terminals send on their own: losing focus, and answers to queries. */
+const NOT_FROM_USER = /^\x1b(?:\[O$|\[\?|[\]P_])/;
+
 export default function workstreamsExtension(pi: ExtensionAPI): void {
   setHostMutationRunner(withFileMutationQueue);
   const userSettings = loadWorkstreamUserSettings();
@@ -32,6 +35,7 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
   const store = new WorkstreamSessionStore();
   const widget = new WorkstreamWidgetController(store, toggleWidgetShortcutHint);
   let currentCtx: ExtensionContext | undefined;
+  let stopWatchingInput: (() => void) | undefined;
 
   const refreshUi = (ctx?: ExtensionContext) => {
     const activeCtx = ctx ?? currentCtx;
@@ -129,7 +133,13 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
     }
 
     refreshUi(ctx);
-    if (ctx.mode === "tui") programStatus.attach(ctx.ui);
+    if (ctx.mode === "tui") {
+      programStatus.attach(ctx.ui);
+      stopWatchingInput = ctx.ui.onTerminalInput((data) => {
+        if (!NOT_FROM_USER.test(data)) store.markSeen();
+        return undefined;
+      });
+    }
     // Subagents survive a reload or a resumed session.
     subagents.refresh();
 
@@ -182,6 +192,7 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
 
   pi.on("session_shutdown", async () => {
     widget.clear();
+    stopWatchingInput?.();
     subagents.dispose();
     programStatus.dispose();
     store.dispose();
@@ -205,17 +216,17 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
   });
 
   // Status card: what this session is doing, for dashboards in other processes
-  let lastRunFailed = false;
+  let lastRunError: string | undefined;
   pi.on("agent_start", async () => {
-    store.setRunState("working");
+    store.startRun();
   });
   pi.on("agent_end", async (event) => {
     const lastAssistant = event.messages.findLast((m) => m.role === "assistant");
-    lastRunFailed = lastAssistant?.stopReason === "error";
+    lastRunError = lastAssistant?.stopReason === "error" ? lastAssistant.errorMessage?.trim() || "Unknown error" : undefined;
   });
   // Not agent_end: Pi can still retry or compact and continue after it.
-  pi.on("agent_settled", async () => {
-    store.setRunState(lastRunFailed ? "error" : "idle");
+  pi.on("agent_settled", async (event) => {
+    store.endRun({ error: lastRunError, aborted: event.aborted });
     subagents.refresh();
   });
   pi.on("ui_prompt_start", async (event) => {
