@@ -45,6 +45,8 @@ export interface StatusCard {
   waitingFor?: WaitingFor;
   /** Why the last run failed, with `status` "error". */
   error?: string;
+  /** The agent's last answer in the latest run, once that ended. Shortened if it is long. */
+  result?: string;
   /** Epoch ms when the last run ended on its own, with its subagents. Not set after an abort or a restart. */
   finishedAt?: number;
   /** The session's own run is over, but its subagents still work. `status` is then `working`. */
@@ -66,6 +68,12 @@ export interface ListedStatusCard extends Omit<StatusCard, "status"> {
   status: SessionStatus | "exited";
   /** Idle, and the user has not looked at the session since `finishedAt`. */
   unseen?: boolean;
+}
+
+/** When the session's last run ended, if it finished or failed. */
+export function runEndedAt(card: Pick<ListedStatusCard, "status" | "finishedAt" | "statusSince">): number | undefined {
+  if (card.status === "error") return card.statusSince;
+  return card.status === "idle" ? card.finishedAt : undefined;
 }
 
 export interface StatusCardStoreOptions {

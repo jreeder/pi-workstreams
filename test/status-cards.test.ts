@@ -153,6 +153,7 @@ test(
         getContextUsage: () => ({ tokens: contextTokens, contextWindow: 200_000, percent: null }),
         sessionManager: {
           getBranch: () => [],
+          getEntries: () => [],
           getSessionId: () => "sess-1",
           getSessionName: () => "tab-1",
           getSessionFile: () => "/sessions/sess-1.jsonl",
@@ -164,7 +165,7 @@ test(
       const store = new StatusCardStore({ dir: statusDir });
       const card = () => store.list()[0];
       const endRun = async (stopReason: string, errorMessage?: string) => {
-        await emit("agent_end", { messages: [{ role: "assistant", stopReason, errorMessage }] });
+        await emit("agent_end", { messages: [{ role: "assistant", stopReason, errorMessage, content: [{ type: "text", text: "Fixed it" }] }] });
         await emit("agent_settled", { aborted: stopReason === "aborted" });
       };
 
@@ -210,6 +211,7 @@ test(
       await endRun("stop");
       assert.equal(card()?.status, "idle");
       assert.equal(card()?.unseen, true);
+      assert.equal(card()?.result, "Fixed it");
       onInput("\x1b[O");
       assert.equal(card()?.unseen, true, "Losing focus is not looking");
       onInput("j");

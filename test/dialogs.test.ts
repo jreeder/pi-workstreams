@@ -9,6 +9,7 @@ import { registerWorkstreamCommands } from "../src/commands.ts";
 import { buildDefaultConfigForRoot } from "../src/core/config.ts";
 import { createWorkstream } from "../src/core/schema/writer.ts";
 import { WorkstreamSessionStore } from "../src/state/session.ts";
+import { ReportReceiver, ReportSender } from "../src/state/reports.ts";
 import { registerWorkstreamTool } from "../src/tools.ts";
 import { userDialogs } from "../src/ui/dialogs.ts";
 
@@ -41,7 +42,7 @@ for (const via of ["tool", "command"] as const) {
           run = (ctx) => command.handler("archive demo", ctx);
         },
       } as unknown as ExtensionAPI;
-      if (via === "tool") registerWorkstreamTool(pi, store);
+      if (via === "tool") registerWorkstreamTool(pi, store, { sender: new ReportSender(pi), receiver: new ReportReceiver(pi) });
       else registerWorkstreamCommands(pi, store);
 
       let whileOpen: BlockedEvent[] = [];
