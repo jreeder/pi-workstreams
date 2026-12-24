@@ -237,6 +237,18 @@ for (const [name, manager] of Object.entries(MANAGERS)) {
     run(...manager.type(panes[0]!, "q"));
     await waitFor("the side pane to close", () => manager.panesNextTo(run, started.env[manager.paneVariable]).length === 1);
 
+    // The key opens it next to any pane, and closes it again.
+    const toggle = `side --toggle ${name}:${shell}`;
+    assert.match(await ws(toggle), /^exit 0$/m);
+    await waitFor("the side pane next to the shell", () => {
+      panes = manager.panesNextTo(run, shell);
+      return panes.length === 2 && manager.read(run, panes[0]!).includes("alpha");
+    });
+    assert.equal(panes[1], shell);
+    assert.match(await ws(toggle), /^exit 0$/m);
+    await waitFor("the side pane to close again", () => manager.panesNextTo(run, shell).length === 1);
+    assert.match(await ws(`side --toggle ${name}:nothing`), /There is no pane nothing[^]*exit 1/);
+
     const card = JSON.parse(readFileSync(join(dir, "status", "alpha.json"), "utf8"));
     process.kill(card.pid, "SIGUSR1");
     await waitFor("the window to close after a normal exit", () => !labels().includes("alpha"));

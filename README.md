@@ -255,13 +255,28 @@ You can also open it from inside Pi, with `/ws all`, `Ctrl+Alt+O`, or `A` in `/w
 
 ### Side pane (`ws side`)
 
-`ws side` shows the same list in a narrow form, for a pane that you keep open. Open it with `/ws side` in Pi, which puts it at the left of the session, or run `ws side` in a pane of your own.
+`ws side` shows the same list in a narrow form, for a pane that you keep open. Open it with `/ws side` in Pi, which puts it at the left of the session, with a [key in tmux, herdr or Rex](#a-key-for-the-side-pane), or run `ws side` in a pane of your own.
 
 `Enter` shows the selected session next to it:
 
 - **Side pane and session in the same tmux, herdr or Rex:** goes to the session's window, and the side pane comes along. It opens again there and closes here, so your own size for it isn't kept.
 - **Side pane in another one,** such as a Rex pane beside a pane with tmux or herdr: the side pane stays, and tmux or herdr switches to the session. With several tmux terminals open, that is the one you used last.
 - **Side pane in a plain terminal:** works like the normal dashboard.
+
+#### A key for the side pane
+
+tmux, herdr and Rex can each open the side pane with a key, from any pane, also one without Pi. `ws keys` prints the setting for each, with the paths on this machine. Paste the ones you want into the config files that it names; nothing is changed for you.
+
+| In | Key |
+| :--- | :--- |
+| tmux | prefix, then `a` |
+| herdr | prefix, then `a` |
+| Rex | `Cmd+Shift+A` |
+
+- The key opens the side pane at the left of the current pane and moves the focus to it. If the window already has a side pane, the key closes it.
+- If they are nested, such as herdr inside tmux, each opens the side pane in itself.
+- Rex's app has its command on `PATH` only in its own terminals, so run `ws keys` in one of those.
+- Run `ws keys` again if Node or this package moves to another folder.
 
 ## Notifications
 

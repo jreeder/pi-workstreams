@@ -26,6 +26,7 @@
 - `p` in the `ws` dashboard sends a prompt to a running session. A session that is working gets it when its run ends.
 - In tmux or a plain terminal, a session notifies you through your terminal app when it waits for your answer, fails or finishes while you are not looking at it. In herdr and Rex it leaves that to them. `workstreams.notify` in `~/.pi/agent/settings.json` chooses the events or a program of your own, or turns it off with `false`.
 - `ws side`, and `/ws side` in Pi: the dashboard as a narrow pane that stays next to the session you choose in it.
+- `ws keys` prints settings that give tmux, herdr and Rex a key to open and close the side pane from any pane.
 - The dashboard lists a session whose run finished under "Needs you" until you look at it, and shows the error text of a failed run.
 - The dashboard shows how much of its context window each session has used. `n` goes to the next session that needs you, and `/` filters the list. Restart running sessions after updating.
 - The dashboard of all projects opens from inside Pi, with `/ws all`, `Ctrl+Alt+O` (`workstreams.shortcuts.allProjects`), or `A` in `/ws`. The session keeps working meanwhile. In a shell, `ws --once` quits after switching to a session.

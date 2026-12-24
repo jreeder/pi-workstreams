@@ -94,12 +94,18 @@ export const tmux: SessionManager = {
     run(["kill-pane", "-t", window.pane ?? window.id]);
   },
 
-  openBeside(target, script, columns) {
+  openBeside(target, script, { columns, focus }) {
     const res = run([
-      ...["split-window", "-d", "-h", "-b", "-l", String(columns), "-t", target.pane ?? target.id],
+      ...["split-window", ...(focus ? [] : ["-d"]), "-h", "-b", "-l", String(columns), "-t", target.pane ?? target.id],
       ...["--", "/bin/sh", script],
     ]);
     if (!res.ok) throw new Error(`tmux could not open the side pane: ${res.stderr}`);
+  },
+
+  getPane(id) {
+    const [row] = rows(run(["display-message", "-p", "-t", id, "#{pane_id}\t#{window_id}\t#{session_name}"]));
+    const [pane, window = "", session = ""] = row ?? [];
+    return pane ? { manager: "tmux", id: window, session, pane } : undefined;
   },
 
   findPane(pids) {

@@ -41,7 +41,7 @@ const KEPT_FROM_WINDOW: Record<SessionManagerKind, string> = {
   rex: "REX_*|OSC7577_TOKEN|SSH_AUTH_SOCK|TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION",
 };
 
-function shellQuote(value: string): string {
+export function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
