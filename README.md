@@ -247,6 +247,33 @@ You can also open it from inside Pi, with `/ws all`, `Ctrl+Alt+O`, or `A` in `/w
 - **Side pane in another one,** such as a Rex pane beside a pane with tmux or herdr: the side pane stays, and tmux or herdr switches to the session. With several tmux terminals open, that is the one you used last.
 - **Side pane in a plain terminal:** works like the normal dashboard.
 
+## Notifications
+
+A session bound to a workstream shows a desktop notification when it needs you and you are not at its terminal:
+
+| Event | When |
+| :--- | :--- |
+| `attention` | A dialog waits for your answer |
+| `error` | A run failed |
+| `finished` | A run finished, with its subagents |
+
+It waits 3 seconds first, and skips what is over by then. A focused terminal counts as you being there. Pi learns the focus in fullscreen mode, and inside tmux only with `set -g focus-events on` in `~/.tmux.conf`. Without it, having typed in the session in the last 30 seconds counts instead, so a short run can finish without a notification.
+
+macOS shows them with `osascript`, as coming from Script Editor, and Linux with `notify-send`. To choose the events or use another program, set `notify` in `~/.pi/agent/settings.json`. `false` turns notifications off. Restart Pi or run `/reload` afterwards.
+
+```json
+{
+  "workstreams": {
+    "notify": {
+      "events": ["attention", "error"],
+      "command": ["terminal-notifier", "-title", "{{title}}", "-message", "{{body}}"]
+    }
+  }
+}
+```
+
+herdr can show its own notifications for the same events. If you turned those on (`[ui.toast]` in its config), turn one of the two off.
+
 ## Status Cards
 
 A session bound to a workstream writes `~/.pi/ws/status/<session-id>.json` whenever its state changes, and deletes it on exit. Other tools can read the directory.
