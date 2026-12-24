@@ -13,6 +13,7 @@ import { notifyThroughTerminal, notifyWithCommand, type Notification } from "./l
 import { findHost } from "./mux/host.ts";
 import { setHostMutationRunner } from "./core/schema/writer.ts";
 import { SessionNotifier } from "./state/notifier.ts";
+import { receivePrompts } from "./state/prompts.ts";
 import {
   suggestWorkstreamForWorkspace,
   WorkstreamSessionStore,
@@ -103,6 +104,7 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
   registerWorkstreamTool(pi, store);
   registerWorkstreamCommands(pi, store);
   registerWorkstreamEntryRenderers(pi);
+  receivePrompts(pi);
 
   // Keyboard shortcuts (configurable via settings.json "workstreams.shortcuts" or .pi/workstreams.json)
   if (userSettings.shortcuts.dashboard) {

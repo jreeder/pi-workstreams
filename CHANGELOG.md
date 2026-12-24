@@ -22,6 +22,7 @@
 
 ### Added
 
+- `p` in the `ws` dashboard sends a prompt to a running session. A session that is working gets it when its run ends.
 - In tmux or a plain terminal, a session notifies you through your terminal app when it waits for your answer, fails or finishes while you are not looking at it. In herdr and Rex it leaves that to them. `workstreams.notify` in `~/.pi/agent/settings.json` chooses the events or a program of your own, or turns it off with `false`.
 - `ws side`, and `/ws side` in Pi: the dashboard as a narrow pane that stays next to the session you choose in it.
 - The dashboard lists a session whose run finished under "Needs you" until you look at it, and shows the error text of a failed run.

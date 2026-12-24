@@ -51,6 +51,7 @@ function renderKeys(view: ViewState, hiddenStopped: number | undefined): string[
     ["␣", view.details ? "close" : "details"],
     ["n", "next"],
     ["o", "start"],
+    ["p", "prompt"],
     view.filter && !view.details ? ["Esc", "show all"] : ["/", "filter"],
     ...(hiddenStopped === 0 ? [] : [["s", hiddenStopped ? "all" : "running"] as [string, string]]),
     ["q", "quit"],

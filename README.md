@@ -228,6 +228,7 @@ You can also open it from inside Pi, with `/ws all`, `Ctrl+Alt+O`, or `A` in `/w
 | `n` | Go to the next session that needs you, starting with the one that has waited longest |
 | `/` | Filter the list by words in the name, project folder or state, such as `atlas working`. It also finds stopped workstreams. `Enter` keeps the filter, `Esc` clears it |
 | `o` | Start a session for the workstream, with an optional task |
+| `p` | Send a prompt to the running session without leaving the dashboard. If it is working, the prompt follows when the run ends. Prompt templates, skills and extension commands work, Pi's built-in commands such as `/compact` don't |
 | `s` | Show or hide stopped workstreams. They are hidden at first, unless nothing is running |
 | `q` | Quit |
 
