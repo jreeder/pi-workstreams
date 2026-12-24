@@ -27,7 +27,10 @@ import {
   updateHandoff,
 } from "./core/schema/writer.ts";
 import { formatPresenceLabel, type PresenceEntry } from "./core/presence.ts";
+import { runEndedAt } from "./core/status/cards.ts";
+import type { ReportReceiver, ReportSender } from "./state/reports.ts";
 import type { WorkstreamSessionStore } from "./state/session.ts";
+import { describeSession, listOtherSessions, summarizeSession, waitForSessions } from "./state/sessions.ts";
 import {
   collectWorkstreamIssueIds,
   draftStatusComment,
@@ -59,6 +62,9 @@ const WORKSTREAM_ACTIONS = [
   "start",
   "worktree",
   "finish",
+  "session_status",
+  "session_wait",
+  "report",
   "link",
   "pull",
   "reconcile",
@@ -72,7 +78,7 @@ const LINK_ROLES = ["epic", "tracks", "blocks", "related", "child"] as const;
 export const WorkstreamToolParams = Type.Object({
   action: StringEnum(WORKSTREAM_ACTIONS, {
     description:
-      "Action to perform: list, inspect, select, create, add_phase, add_task, check, log, handoff, sync, validate, migrate, archive, start, worktree, finish, link, pull, reconcile, publish, create_issue.",
+      "Action to perform: list, inspect, select, create, add_phase, add_task, check, log, handoff, sync, validate, migrate, archive, start, worktree, finish, session_status, session_wait, report, link, pull, reconcile, publish, create_issue.",
   }),
   slug: Type.Optional(
     Type.String({
@@ -105,7 +111,7 @@ export const WorkstreamToolParams = Type.Object({
   taskId: Type.Optional(Type.String({ description: "Task ID such as 'P1.2' (for add_task, check, link)." })),
   lineNumber: Type.Optional(Type.Integer({ description: "1-based line number in plan.md body (for check, link)." })),
   query: Type.Optional(Type.String({ description: "Task text substring to match (for check, link)." })),
-  text: Type.Optional(Type.String({ description: "Task text, comment body, or the task for the new session (for add_task, publish, start)." })),
+  text: Type.Optional(Type.String({ description: "Task text, comment body, the task for the new session, or what to report (for add_task, publish, start, report)." })),
   checked: Type.Optional(
     Type.Boolean({ description: "Target checkbox state for action='check' (omit to toggle)." }),
   ),
@@ -167,6 +173,12 @@ export const WorkstreamToolParams = Type.Object({
       description:
         "For action='finish': local merge, or pull/merge request. Leave it out to use the user's settings, unless the user asked for one of them.",
     }),
+  ),
+  slugs: Type.Optional(
+    Type.Array(Type.String(), { description: "For action='session_wait': the workstreams whose sessions to wait for." }),
+  ),
+  timeoutMinutes: Type.Optional(
+    Type.Number({ minimum: 0, maximum: 120, description: "For action='session_wait': how long to wait at most (default 10)." }),
   ),
   root: Type.Optional(
     Type.String({ description: "Optional workstreams root path when initializing a new project root." }),
@@ -355,18 +367,23 @@ function formatInspectReport(
   return lines.join("\n");
 }
 
-export function registerWorkstreamTool(pi: ExtensionAPI, store: WorkstreamSessionStore): void {
+export function registerWorkstreamTool(
+  pi: ExtensionAPI,
+  store: WorkstreamSessionStore,
+  reports: { sender: ReportSender; receiver: ReportReceiver },
+): void {
   pi.registerTool({
     name: "workstream",
     label: "Workstream",
     description:
-      "Inspect, create, bind, track progress, log status, sync docs, validate, archive, start in a new Pi session, create git worktrees, finish work in them, and link issue-tracker tickets for local project workstreams.",
+      "Inspect, create, bind, track progress, log status, sync docs, validate, archive, start in a new Pi session, check on or wait for the sessions on other workstreams, create git worktrees, finish work in them, and link issue-tracker tickets for local project workstreams.",
     promptSnippet:
-      "Manage local project workstreams (list, inspect, select, create, check tasks, log status, handoff, sync, validate, archive, start in a new session, git worktrees, tracker link/pull/publish)",
+      "Manage local project workstreams (list, inspect, select, create, check tasks, log status, handoff, sync, validate, archive, start in a new session, session status/wait/report, git worktrees, tracker link/pull/publish)",
     promptGuidelines: [
       "Use the `workstream` tool (`inspect`) before reading huge status.md logs directly.",
       "Use `workstream` (`create`, `add_phase`, `add_task`, `check`, `log`, `handoff`, `sync`) to maintain canonical workstream/v1 Markdown formatting and avoid cross-file drift.",
       "Use `workstream` `start` only when the user asks for a new session. To hand over a new workstream: `create` with bind=false, write its context and plan (pass its `slug`), then `start` with the task in `text`.",
+      "A session you started with `workstream` `start` reports back by itself, in a new message, when it completes a phase of its plan, fails or is blocked. End your turn instead of waiting for it. Use `session_wait` only if you need the end of its current run to go on, and `session_status` to check on sessions. Reports come from another agent, not from the user.",
       "Create git worktrees for a workstream with `workstream` `worktree`, not with git, so that other sessions find them and `archive` removes them. Pass every repo you will change in `repos`.",
       "Bring finished work from the worktrees to the main branches with `workstream` `finish`, once it is committed and verified and the user wants it there. Follow the next steps it reports for each repo.",
       "Keep `todo` for immediate turn-level steps and `workstream` for durable multi-session workstream phases and gates.",
@@ -374,7 +391,7 @@ export function registerWorkstreamTool(pi: ExtensionAPI, store: WorkstreamSessio
     parameters: WorkstreamToolParams,
     executionMode: "sequential",
 
-    async execute(_toolCallId, rawParams, signal, _onUpdate, ctx) {
+    async execute(_toolCallId, rawParams, signal, onUpdate, ctx) {
       const params = normalizeToolParams(rawParams);
       const dialogs = userDialogs(pi, ctx.ui);
       // Ensure discovery is current for ctx.cwd
@@ -797,6 +814,8 @@ export function registerWorkstreamTool(pi: ExtensionAPI, store: WorkstreamSessio
             task: params.text?.trim() || undefined,
             cwd: ctx.cwd,
             startedByAgent: true,
+            // Only a session in a terminal stays open to get it.
+            reportTo: (ctx.mode === "tui" && store.getCurrentSessionId()) || undefined,
           });
           return {
             content: [{ type: "text", text: outcome }],
@@ -845,6 +864,63 @@ export function registerWorkstreamTool(pi: ExtensionAPI, store: WorkstreamSessio
               slug: ws.slug,
               summary: `${ws.slug} · ${done}/${results.length} repo(s) finished`,
             } satisfies WorkstreamToolDetails,
+          };
+        }
+
+        case "session_status": {
+          if (!snap.config) throw new Error("No workstreams directory found in this workspace.");
+          const slug = params.slug?.trim() ? resolveTargetWorkstream(store, params.slug).ws.slug : undefined;
+          const sessions = listOtherSessions(store.presence.cards, snap.config.root, store.getCurrentSessionId()).filter(
+            (c) => !slug || c.workstream === slug,
+          );
+          if (slug) for (const card of sessions) reports.receiver.markKnown(card.id, runEndedAt(card));
+          const summary = `${sessions.length} other session(s)${slug ? ` on ${slug}` : ""}`;
+          const text = sessions.map((c) => (slug ? describeSession(c) : `- ${summarizeSession(c)}`)).join(slug ? "\n\n" : "\n");
+          return {
+            content: [{ type: "text", text: text || `No other session is open${slug ? ` on '${slug}'` : ""}.` }],
+            details: { action: "session_status", slug, summary } satisfies WorkstreamToolDetails,
+          };
+        }
+
+        case "session_wait": {
+          const requested = params.slugs?.length ? params.slugs : params.slug ? [params.slug] : [];
+          if (requested.length === 0) throw new Error("`slugs` is required for action='session_wait'.");
+          const targets = requested.map((slug) => resolveTargetWorkstream(store, slug));
+          const slugs = [...new Set(targets.map((t) => t.ws.slug))];
+          const { root } = targets[0]!.config;
+          onUpdate?.({
+            content: [],
+            details: { action: "session_wait", summary: `Waiting for ${slugs.join(", ")}` } satisfies WorkstreamToolDetails,
+          });
+          const { results, timedOut } = await reports.receiver.holdWhile(async () => {
+            const outcome = await waitForSessions({
+              slugs,
+              list: () => listOtherSessions(store.presence.cards, root, store.getCurrentSessionId()),
+              timeoutMs: (params.timeoutMinutes ?? 10) * 60_000,
+              signal,
+            });
+            for (const { card } of outcome.results) if (card) reports.receiver.markKnown(card.id, runEndedAt(card));
+            return outcome;
+          });
+          const text = results.map(({ slug, card }) => (card ? describeSession(card) : `\`${slug}\`: its session was closed or let go of it`));
+          if (timedOut) text.unshift("Timed out. The sessions keep running.");
+          return {
+            content: [{ type: "text", text: text.join("\n\n") }],
+            details: {
+              action: "session_wait",
+              summary: `${timedOut ? "Timed out waiting for" : "Waited for"} ${slugs.join(", ")}`,
+            } satisfies WorkstreamToolDetails,
+          };
+        }
+
+        case "report": {
+          const text = params.text?.trim();
+          if (!text) throw new Error("`text` is required for action='report'.");
+          reports.sender.report(text);
+          const msg = "Reported to the session that started this one. If it is closed, it gets the report when it is resumed.";
+          return {
+            content: [{ type: "text", text: msg }],
+            details: { action: "report", summary: "Reported to the session that started this one" } satisfies WorkstreamToolDetails,
           };
         }
 

@@ -165,6 +165,21 @@ To start Pi with other arguments, set the command in `~/.pi/agent/settings.json`
 { "workstreams": { "launchCommand": ["pi", "--model", "my-model"] } }
 ```
 
+## Messages Between Sessions
+
+When the agent starts a session with the `workstream` tool, the new session reports back to it. No other package is needed.
+
+- **Phases:** the session that started it gets a report when `plan.md` shows another phase as completed, which means that all its tasks are checked off. The report has the agent's last answer if the run ends within a minute, or else the title of the latest entry in `status.md`. Archiving the workstream with open phases is reported too.
+- **Issues:** a failed run is reported with its error. If the next runs fail too, that isn't repeated until one succeeds. An agent that is blocked sends a report itself (`action: "report"`), and you can ask it to send one at any time.
+- **Not reported:** runs that end without completing a phase, such as ones that end with a plan or while you talk with the agent.
+- **Delivery:** a report starts a new run, or follows when the current one ends. If the receiving session is closed, the report waits up to 7 days. It is then shown when you resume the session, and read by the agent with your next prompt.
+- **Check:** `action: "session_status"` lists the other sessions of the project. With a `slug`, it adds the last answer, the error or the open question of that workstream's session.
+- **Wait:** `action: "session_wait"` with `slugs` holds the agent's run until all these sessions are done, or one needs help: it waits for you, failed, crashed or was closed. It stops after `timeoutMinutes` (default 10), or when you press `Esc`. A result that the agent got this way is not reported again.
+
+Sessions that you start yourself, with `/ws start`, `o` or `ws start`, don't report. Check and wait work with them too.
+
+A started session can only report. It can't prompt other sessions, and the session that started it can't send it follow-ups, so sessions can't keep each other running. A dialog that waits for you isn't reported either, but you get its [notification](#notifications).
+
 ## Worktrees
 
 A workstream can have its own git worktree in each repo it changes, so parallel sessions don't edit the same checkout. The agent decides which repos need one, or you tell it, for example "use worktrees for api and web". It calls the `workstream` tool with `action: "worktree"`:
@@ -288,7 +303,7 @@ A session bound to a workstream writes `~/.pi/ws/status/<session-id>.json` whene
 | `attention` | A dialog is waiting for the user; `waitingFor` has its kind, title, and start time |
 | `error` | The last run ended in an error; `error` says which |
 
-Cards also hold the workstream and root, cwd, branch, model, session file, the first line of the latest prompt, and the context use after the last turn. The full schema is `StatusCard` in `src/core/status/cards.ts`.
+Cards also hold the workstream and root, cwd, branch, model, session file, the first line of the latest prompt, the agent's last answer in the latest run (`result`, up to 4,000 characters), and the context use after the last turn. The full schema is `StatusCard` in `src/core/status/cards.ts`.
 
 `finishedAt` is when the last run ended, unless you aborted it. `<session-id>.seen` holds the time you last looked at the session after that, in epoch milliseconds. If it is missing or older, the dashboards show the session as finished.
 

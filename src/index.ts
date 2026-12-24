@@ -13,7 +13,8 @@ import { notifyThroughTerminal, notifyWithCommand, type Notification } from "./l
 import { findHost } from "./mux/host.ts";
 import { setHostMutationRunner } from "./core/schema/writer.ts";
 import { SessionNotifier } from "./state/notifier.ts";
-import { receivePrompts } from "./state/prompts.ts";
+import { receiveMessages } from "./state/prompts.ts";
+import { REPORT_MESSAGE_TYPE, ReportReceiver, ReportSender } from "./state/reports.ts";
 import {
   suggestWorkstreamForWorkspace,
   WorkstreamSessionStore,
@@ -101,10 +102,14 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
   });
 
   // Register tool, commands, entry renderers
-  registerWorkstreamTool(pi, store);
+  const reportSender = new ReportSender(pi);
+  const reportReceiver = new ReportReceiver(pi);
+  store.onRunState = (state) => reportSender.updateRun(state);
+  store.subscribe((snap) => reportSender.updateWorkstreams(snap.workstreams));
+  registerWorkstreamTool(pi, store, { sender: reportSender, receiver: reportReceiver });
   registerWorkstreamCommands(pi, store);
   registerWorkstreamEntryRenderers(pi);
-  receivePrompts(pi);
+  receiveMessages(pi, reportReceiver);
 
   // Keyboard shortcuts (configurable via settings.json "workstreams.shortcuts" or .pi/workstreams.json)
   if (userSettings.shortcuts.dashboard) {
@@ -163,6 +168,9 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
         }
       }
     }
+
+    reportSender.attach(ctx, store.getSnapshot());
+    store.reportsBack = reportSender.isLinked;
 
     refreshUi(ctx);
     if (ctx.mode === "tui") {
@@ -234,6 +242,7 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
     stopNotifying?.();
     subagents.dispose();
     programStatus.dispose();
+    reportSender.dispose();
     store.dispose();
     currentCtx = undefined;
   });
@@ -245,6 +254,7 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
   pi.on("before_agent_start", async (event, ctx) => {
     currentCtx = ctx;
     if (event.messageType === "user") store.setActivity(event.prompt);
+    else if (event.message.customType === REPORT_MESSAGE_TYPE) store.setActivity("Report from another session");
     const isPiContextContinuation =
       event.messageType === "custom" &&
       event.message?.customType === "pi-context";
@@ -256,6 +266,7 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
 
   // Status card: what this session is doing, for dashboards in other processes
   let lastRunError: string | undefined;
+  let lastRunResult: string | undefined;
   pi.on("agent_start", async () => {
     store.startRun();
   });
@@ -265,10 +276,14 @@ export default function workstreamsExtension(pi: ExtensionAPI): void {
   pi.on("agent_end", async (event) => {
     const lastAssistant = event.messages.findLast((m) => m.role === "assistant");
     lastRunError = lastAssistant?.stopReason === "error" ? lastAssistant.errorMessage?.trim() || "Unknown error" : undefined;
+    lastRunResult = lastAssistant?.content
+      ?.flatMap((c) => (c.type === "text" ? [c.text] : []))
+      .join("\n")
+      .trim();
   });
   // Not agent_end: Pi can still retry or compact and continue after it.
   pi.on("agent_settled", async (event) => {
-    store.endRun({ error: lastRunError, aborted: event.aborted });
+    store.endRun({ error: lastRunError, result: lastRunResult || undefined, aborted: event.aborted });
     subagents.refresh();
   });
   pi.on("ui_prompt_start", async (event) => {

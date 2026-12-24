@@ -29,6 +29,7 @@ export function renderWorkstreamToolCall(
     args.action ? ` ${theme.fg("accent", args.action)}` : "",
   ];
   if (args.slug) parts.push(` ${theme.fg("muted", args.slug)}`);
+  if (args.slugs?.length) parts.push(` ${theme.fg("muted", args.slugs.join(", "))}`);
   if (args.issueId) parts.push(` ${theme.fg("dim", `[${args.issueId}]`)}`);
   if (args.title) {
     const clipped = args.title.length > 48 ? `${args.title.slice(0, 45)}…` : args.title;
@@ -50,7 +51,7 @@ export function renderWorkstreamToolResult(
   context: MinimalToolRenderContext,
 ): Component {
   if (options.isPartial) {
-    return new Text(theme.fg("warning", "Updating workstream…"), 0, 0);
+    return new Text(theme.fg("warning", `${result.details?.summary ?? "Updating workstream"}…`), 0, 0);
   }
   const details = result.details;
   if (context.isError || details?.error) {

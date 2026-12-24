@@ -8,6 +8,7 @@ import { createEventBus } from "@earendil-works/pi-coding-agent";
 import { buildDefaultConfigForRoot } from "../src/core/config.ts";
 import { createWorkstream } from "../src/core/schema/writer.ts";
 import { WorkstreamSessionStore } from "../src/state/session.ts";
+import { ReportReceiver, ReportSender } from "../src/state/reports.ts";
 import { registerWorkstreamTool } from "../src/tools.ts";
 
 export const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
@@ -42,7 +43,7 @@ export async function setup(t: TestContext) {
     appendEntry: () => {},
     registerTool: (tool: any) => void (execute = tool.execute),
   } as unknown as ExtensionAPI;
-  registerWorkstreamTool(pi, store);
+  registerWorkstreamTool(pi, store, { sender: new ReportSender(pi), receiver: new ReportReceiver(pi) });
   const call = async (params: Record<string, unknown>, ctx: Record<string, unknown> = { hasUI: false }): Promise<string> =>
     (await execute("call", { slug: "alpha", ...params }, undefined, undefined, { cwd: project, ...ctx })).content[0].text;
   return { project, config, store, pi, call, worktree: (repo: string) => join(project, ".worktrees", "alpha", repo) };

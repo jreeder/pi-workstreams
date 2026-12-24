@@ -10,6 +10,7 @@ import { buildDefaultConfigForRoot, loadLaunchCommand, loadStartPrompt } from ".
 import { createWorkstream } from "../src/core/schema/writer.ts";
 import { StatusCardStore } from "../src/core/status/cards.ts";
 import { WorkstreamSessionStore } from "../src/state/session.ts";
+import { ReportReceiver, ReportSender } from "../src/state/reports.ts";
 import { registerWorkstreamTool } from "../src/tools.ts";
 
 const cli = new URL("../bin/ws.js", import.meta.url).pathname;
@@ -40,9 +41,9 @@ function agentSession(t: TestContext, env: NodeJS.ProcessEnv, workspace: string,
     appendEntry: () => {},
     registerTool: (tool: any) => void (execute = tool.execute),
   } as unknown as ExtensionAPI;
-  registerWorkstreamTool(pi, store);
-  const call = async (params: Record<string, unknown>): Promise<string> =>
-    (await execute("call", params, undefined, undefined, { cwd: workspace, hasUI: false })).content[0].text;
+  registerWorkstreamTool(pi, store, { sender: new ReportSender(pi), receiver: new ReportReceiver(pi) });
+  const call = async (params: Record<string, unknown>, mode = "print"): Promise<string> =>
+    (await execute("call", params, undefined, undefined, { cwd: workspace, hasUI: false, mode })).content[0].text;
   return { call, bound: () => store.getSnapshot().boundSlug };
 }
 
@@ -151,6 +152,10 @@ test("an agent can create a workstream and hand it to a new session", { skip }, 
   assert.equal(bound(), null);
   assert.match(await call({ action: "start", slug: "beta", text: "Do it" }), /^Started 'beta' in tmux session my_space\.$/);
   assert.equal(started().args.at(-1), "Do it");
+  assert.equal(started().env.PI_WS_REPORT_TO, undefined, "A session that ends with its run can't get a report");
+  await call({ action: "create", slug: "gamma", bind: false });
+  assert.match(await call({ action: "start", slug: "gamma" }, "tui"), /You get a message here/);
+  assert.equal(started().env.PI_WS_REPORT_TO, "parent");
   assert.ok(windows().includes("my_space/beta"));
 
   process.env.PI_WS_STARTED_BY_AGENT = started().env.PI_WS_STARTED_BY_AGENT;

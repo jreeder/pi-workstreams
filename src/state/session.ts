@@ -4,8 +4,9 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { buildDefaultConfigForRoot, discoverWorkstreamsConfig } from "../core/config.ts";
 import type { Workstream, WorkstreamsProjectConfig } from "../core/schema/model.ts";
 import { findWorkstreamBySlug, listWorkstreams } from "../core/schema/parser.ts";
-import type { ContextUse, SessionStatus, StatusCard, WaitingFor } from "../core/status/cards.ts";
+import { runEndedAt, type ContextUse, type SessionStatus, type StatusCard, type WaitingFor } from "../core/status/cards.ts";
 import { readProcessStart } from "../core/status/process.ts";
+import { pruneReports } from "../core/status/reports.ts";
 import { TrackerRegistry } from "../core/trackers/registry.ts";
 import { formatWorktree, listWorktrees, type WorkstreamWorktree } from "../core/worktrees.ts";
 import {
@@ -38,7 +39,11 @@ export interface SessionStoreSnapshot {
 
 type StoreListener = (snapshot: SessionStoreSnapshot) => void;
 
-export function formatTailContextNotice(ws: Workstream, worktrees: WorkstreamWorktree[] = []): string {
+export function formatTailContextNotice(
+  ws: Workstream,
+  worktrees: WorkstreamWorktree[] = [],
+  options: { reportsBack?: boolean } = {},
+): string {
   const phaseBit =
     ws.progress.totalPhases > 0
       ? `${ws.progress.completedPhases}/${ws.progress.totalPhases} phases`
@@ -63,6 +68,11 @@ export function formatTailContextNotice(ws: Workstream, worktrees: WorkstreamWor
   if (worktrees.length > 0) {
     lines.push("Worktrees (change these repos only here, because other sessions use the shared checkouts):");
     lines.push(...worktrees.map((w) => `- ${formatWorktree(w)}`));
+  }
+  if (options.reportsBack) {
+    lines.push(
+      "Another session's agent started this one. It is told when a phase in plan.md is completed or a run fails, so check off tasks as soon as they are done. Use the `workstream` tool's `report` only when you are blocked.",
+    );
   }
   lines.push(
     "Use the `workstream` tool (`inspect`, `check`, `log`, `handoff`, `sync`, `validate`) to keep workstream docs structured and in sync.",
@@ -173,6 +183,13 @@ export interface SessionIdentity {
 const EXITED_CARD_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_ACTIVITY_LENGTH = 120;
 const MAX_ERROR_LENGTH = 300;
+const MAX_RESULT_LENGTH = 4000;
+
+/** What the session is doing, also while it is not bound to a workstream. */
+export interface RunState extends Pick<StatusCard, "status" | "error" | "result"> {
+  /** See `runEndedAt`. */
+  endedAt?: number;
+}
 
 function readContextUse(ctx: ExtensionContext): ContextUse | undefined {
   const usage = ctx.getContextUsage?.();
@@ -199,6 +216,7 @@ export class WorkstreamSessionStore {
   private activity: string | undefined;
   private waitingFor: WaitingFor | undefined;
   private runError: string | undefined;
+  private runResult: string | undefined;
   private finishedAt: number | undefined;
   private isSeen = false;
   private shownStatus: { status: SessionStatus; since: number } | undefined;
@@ -206,6 +224,10 @@ export class WorkstreamSessionStore {
   private lastWrittenCard: string | null = null;
   /** Called when the status card changes, and with undefined when the session has none. */
   onCardChange: ((card: Omit<StatusCard, "formatVersion" | "lastActivity"> | undefined) => void) | undefined;
+  /** Called when the run state may have changed. */
+  onRunState: ((state: RunState) => void) | undefined;
+  /** Another session's agent started this one and gets reports from it. */
+  reportsBack = false;
   private readonly processStart = readProcessStart(process.pid);
   private readonly processStartedAt = Math.round(Date.now() - process.uptime() * 1000);
   private readonly listeners = new Set<StoreListener>();
@@ -271,14 +293,16 @@ export class WorkstreamSessionStore {
   startRun(): void {
     this.runState = "working";
     this.runError = undefined;
+    this.runResult = undefined;
     this.finishedAt = undefined;
     this.syncStatusCard();
   }
 
-  /** `error` says why the run failed. An aborted run is not news to the user, who aborted it. */
-  endRun(outcome: { error?: string; aborted: boolean }): void {
+  /** `error` says why the run failed, `result` is the agent's last answer. An aborted run is not news to the user, who aborted it. */
+  endRun(outcome: { error?: string; result?: string; aborted: boolean }): void {
     this.runState = outcome.error === undefined ? "idle" : "error";
     this.runError = outcome.error && shorten(outcome.error, MAX_ERROR_LENGTH);
+    this.runResult = outcome.result && shorten(outcome.result, MAX_RESULT_LENGTH);
     if (this.runState === "idle" && !outcome.aborted) this.setFinished();
     this.syncStatusCard();
   }
@@ -317,22 +341,25 @@ export class WorkstreamSessionStore {
 
   pruneExitedCards(): void {
     this.presence.cards.pruneExited(EXITED_CARD_MAX_AGE_MS);
+    pruneReports(EXITED_CARD_MAX_AGE_MS);
   }
 
   /** Write this session's card if it changed. Only sessions bound to a workstream have one. */
   private syncStatusCard(): void {
     if (!this.sessionIdentity) return;
     const { sessionId, sessionName, ...identity } = this.sessionIdentity;
+    // An error stays visible: the user may have to act on it.
+    const subagentsRunning = (this.runState === "idle" && this.hasRunningSubagents) || undefined;
+    const status: SessionStatus = this.waitingFor ? "attention" : subagentsRunning ? "working" : this.runState;
+    if (this.shownStatus?.status !== status) this.shownStatus = { status, since: Date.now() };
+    const run = { status, statusSince: this.shownStatus.since, error: this.runError, finishedAt: this.finishedAt, result: this.runResult };
+    this.onRunState?.({ status, error: run.error, result: run.result, endedAt: runEndedAt(run) });
     if (!this.boundSlug || !this.config) {
       this.presence.cards.remove(sessionId);
       this.lastWrittenCard = null;
       this.onCardChange?.(undefined);
       return;
     }
-    // An error stays visible: the user may have to act on it.
-    const subagentsRunning = (this.runState === "idle" && this.hasRunningSubagents) || undefined;
-    const status: SessionStatus = this.waitingFor ? "attention" : subagentsRunning ? "working" : this.runState;
-    if (this.shownStatus?.status !== status) this.shownStatus = { status, since: Date.now() };
     const card = {
       ...identity,
       id: sessionId,
@@ -340,13 +367,10 @@ export class WorkstreamSessionStore {
       pid: process.pid,
       processStart: this.processStart,
       startedAt: this.processStartedAt,
-      status,
-      statusSince: this.shownStatus.since,
+      ...run,
       subagentsRunning,
       activity: this.activity,
       waitingFor: this.waitingFor,
-      error: this.runError,
-      finishedAt: this.finishedAt,
       root: resolve(this.config.root),
       workstream: this.boundSlug,
     };
@@ -558,6 +582,7 @@ export class WorkstreamSessionStore {
       content: formatTailContextNotice(
         this.activeWorkstream,
         this.config ? listWorktrees(this.config, this.activeWorkstream.slug) : [],
+        { reportsBack: this.reportsBack },
       ),
       display: false,
       details: { slug: this.activeWorkstream.slug, epochKey: pending.epochKey },

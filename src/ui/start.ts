@@ -7,6 +7,7 @@ export interface HandOffOptions {
   task?: string;
   cwd: string;
   startedByAgent?: boolean;
+  reportTo?: string;
 }
 
 /**

@@ -12,7 +12,7 @@ const PER_TERMINAL = [
   /^(WINDOWID|VTE_VERSION|SHLVL|PWD|OLDPWD|_)$/,
   /^PI_(SESSION_ID|SESSION_FILE|PROVIDER|MODEL|REASONING_LEVEL)$/,
   /^PI_SIDE_/,
-  /^PI_WS_STARTED_BY_AGENT$/,
+  /^PI_WS_(STARTED_BY_AGENT|REPORT_TO)$/,
 ];
 
 const STARTED_BY_AGENT = "PI_WS_STARTED_BY_AGENT";
@@ -20,6 +20,18 @@ const STARTED_BY_AGENT = "PI_WS_STARTED_BY_AGENT";
 /** Whether an agent, and not the user, started this session. */
 export function wasStartedByAgent(): boolean {
   return process.env[STARTED_BY_AGENT] === "1";
+}
+
+const REPORT_TO = "PI_WS_REPORT_TO";
+
+/**
+ * The session that this one was asked to report to when it was started. Only
+ * the first call returns it, so that subagents and shells don't inherit it.
+ */
+export function takeReportReceiver(): string | undefined {
+  const receiverId = process.env[REPORT_TO];
+  delete process.env[REPORT_TO];
+  return receiverId;
 }
 
 /** Set by the session manager for the new window, so the script must not clear them. */
@@ -59,11 +71,15 @@ export interface LaunchScript {
  */
 export function createLaunchScript(
   argv: string[],
-  options: { manager: SessionManagerKind; startedByAgent?: boolean },
+  options: { manager: SessionManagerKind; startedByAgent?: boolean; reportTo?: string },
 ): LaunchScript {
   const dir = join(homedir(), ".pi", "ws", "launch");
   const path = join(dir, `${randomUUID()}.sh`);
-  const env = { ...inheritableEnv(process.env), ...(options.startedByAgent ? { [STARTED_BY_AGENT]: "1" } : {}) };
+  const env = {
+    ...inheritableEnv(process.env),
+    ...(options.startedByAgent ? { [STARTED_BY_AGENT]: "1" } : {}),
+    ...(options.reportTo ? { [REPORT_TO]: options.reportTo } : {}),
+  };
   const script = [
     'rm -f -- "$0"',
     "for name in $(env | sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p'); do",
