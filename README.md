@@ -243,7 +243,7 @@ Each workstream can run in its own Pi session, in a tmux window, herdr tab or Re
 - Ask the agent, for example "create a workstream for this and start a new session on it". It creates the workstream without binding your session, writes its docs, and starts the new session with the task. An agent-started session can't start others itself, but you can still use `/ws start` there.
 - `ws start <slug> [task]` in a shell. It then takes you to the window, or leaves it in the background with `-d`.
 
-This needs tmux 3.2 or later, herdr (tested with 0.9.5), or Rex (tested with 1.0.1). These tests ran on Linux. macOS and the Rex app haven't been tested yet. To use `ws` in a shell, [link it first](#the-ws-shell-command).
+This needs tmux 3.2 or later, herdr (tested with 0.9.5), or Rex (tested with 1.0.1). On macOS, it is in use with herdr running inside the Rex app. Sessions directly in tmux or in a Rex pane have only been tested on Linux, for Rex without its app. To use `ws` in a shell, [link it first](#the-ws-shell-command).
 
 **tmux, herdr or Rex:** the new session opens in whichever of them started the current one. If they are nested, that is the inner one: from herdr inside tmux or Rex, you get a herdr tab. Outside all of them, tmux is used. To always use one of them, set it in `~/.pi/agent/settings.json`:
 
