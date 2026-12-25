@@ -61,7 +61,7 @@ Start `pi` in your project folder, and run these once to create the workstreams 
 /ws new checkout-retries
 ```
 
-Your session is now bound to `checkout-retries`. Tell the agent what you want to build and ask it to write the scope and plan into the workstream. Then work as usual. `Ctrl+Shift+W` shows where things stand.
+The session is now bound to `checkout-retries`, which means that the agent knows about it and keeps its files up to date. Tell the agent what you want to build and ask it to write the scope and plan into the workstream. Then work as usual. `Ctrl+Shift+W` shows where things stand.
 
 Run `/ws handoff` before you stop. To pick it up later, run `/ws use checkout-retries` in a new session. When it's all done, run `/ws archive`.
 
@@ -80,11 +80,11 @@ workstreams/
 └── completed/                 archived workstreams
 ```
 
-A folder without `active/`, with the workstreams directly in it, works too.
+The top folder is called the root, and can have [another name or place](#configuration). A root without `active/`, with the workstreams directly in it, works too.
 
 A phase is complete when all its tasks are checked off. When every task is done, `/ws sync` changes the workstream from `active` to `ready-to-archive`. It can also be `queued`, `blocked` or `completed`.
 
-The files can fall out of step, for example when `context.md` has an old date or a workstream is missing from the index. `/ws lint` lists these problems. `/ws sync` updates the dates, lifecycle, phase overview and index.
+The files can drift apart, for example when `context.md` has an old date or a workstream is missing from the index. `/ws lint` lists the drift. `/ws sync` updates the dates, lifecycle, phase overview and index.
 
 New files use the `workstream/v1` templates, which have YAML frontmatter and a generated `## Phase Overview` table in `plan.md`. Older workstreams without these still work, and `/ws migrate` upgrades them without touching your text.
 
