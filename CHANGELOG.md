@@ -22,6 +22,7 @@
 
 ### Added
 
+- A [workflow guide](docs/workflow.md), and a reference of all commands, keys and settings in the README.
 - A session that an agent starts reports back to the session of that agent when it completes a phase of its plan, fails or is blocked. The `workstream` tool can also check on the other sessions of a project (`session_status`), wait for them (`session_wait`) and send a report (`report`). Restart running sessions after updating.
 - `p` in the `ws` dashboard sends a prompt to a running session. A session that is working gets it when its run ends.
 - In tmux or a plain terminal, a session notifies you through your terminal app when it waits for your answer, fails or finishes while you are not looking at it. In herdr and Rex it leaves that to them. `workstreams.notify` in `~/.pi/agent/settings.json` chooses the events or a program of your own, or turns it off with `false`.

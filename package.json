@@ -30,6 +30,7 @@
     "src",
     "templates",
     "skills",
+    "docs",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
