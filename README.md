@@ -1,18 +1,19 @@
 # pi-workstreams
 
-Give your [Pi](https://pi.dev) agent a memory for work that takes more than one session.
+A [Pi](https://pi.dev) extension that keeps the state of long-running work in Markdown files, and runs a Pi session for each piece of work.
 
-Each piece of work gets its own folder of Markdown files, called a **workstream**. It holds the goal, the plan, a progress log and notes for the next session. The agent keeps the files up to date while it works, so you can close a session on Friday and tell a new one to continue on Monday.
+A workstream is a folder with the scope, decisions, plan, log and next action of one piece of work. Sessions bind to a workstream, and the agent reads and updates its files through the `workstream` tool.
 
-With this extension you can:
+The extension provides:
 
-- pick up work in a new session without explaining it again
-- run several workstreams at once, each in its own Pi session and with its own git worktrees
-- see every session on your machine in one dashboard, with the ones waiting for you at the top
-- have agents start other sessions and hear back from them
-- link the work to GitHub, GitLab or Jira issues
+- a file format and templates for workstreams, with checks for files that are out of sync
+- commands, a progress widget and a project dashboard in Pi
+- `ws`, a shell command with a dashboard of all sessions on the machine
+- starting sessions in tmux, herdr or Rex, with reports back to the session that started them
+- git worktrees for each workstream, and merging or opening pull requests from them
+- links to GitHub, GitLab and Jira issues
 
-New here? Try the [quick start](#quick-start), then read the [workflow guide](docs/workflow.md). The rest of this page is for looking things up.
+See the [workflow guide](docs/workflow.md) for how to use these together. This README is the reference.
 
 ## Contents
 
@@ -60,23 +61,20 @@ For a local checkout, link its `bin/ws.js`. The link keeps working after updates
 
 ## Quick start
 
-1. Start `pi` in your project folder and choose where your workstreams go. You only do this once per project.
+Run these in Pi, in your project folder:
 
-   ```text
-   /ws init workstreams
-   ```
+```text
+/ws init workstreams          create the workstreams folder, once per project
+/ws new checkout-retries      create a workstream and bind this session to it
+```
 
-2. Create your first workstream. Your session is now bound to it, which means that the agent knows about it and keeps its files up to date.
+Describe the work to the agent, and ask it to write the scope and plan into the workstream. The agent then updates the files while it works. `Ctrl+Shift+W` opens the project dashboard.
 
-   ```text
-   /ws new checkout-retries
-   ```
-
-3. Tell the agent what you want to build, and ask it to write the scope and plan into the workstream. Then work as usual. Press `Ctrl+Shift+W` to see how it's going.
-
-4. Before you stop for the day, run `/ws handoff`. To continue, run `/ws use checkout-retries` in a new session.
-
-5. All done? Run `/ws archive`.
+```text
+/ws handoff                   before you end the session
+/ws use checkout-retries      in the next session, to continue
+/ws archive                   when the work is done
+```
 
 ## Workstream files
 
@@ -163,7 +161,7 @@ The list of this project's workstreams is on the left, and the files of the sele
 
 ## The `workstream` tool
 
-The agent does all of this through one tool, `workstream`. The bundled [skill](skills/workstreams/SKILL.md) tells it how and when to use it. You ask in your own words, for example "add a phase for the migration" or "what is left on this workstream?".
+The agent uses a single tool, `workstream`. The bundled [skill](skills/workstreams/SKILL.md) tells it how and when to use it. You can ask for any of these actions in plain language, for example "add a phase for the migration" or "what is left on this workstream?".
 
 | Actions | Use |
 | :--- | :--- |
@@ -249,14 +247,14 @@ And in a project's `.pi/workstreams.json`:
 
 ## Starting workstreams
 
-Each workstream can run in its own Pi session, in a tmux window, herdr tab or Rex window. There are four ways to start one:
+Each workstream can run in its own Pi session, in a tmux window, herdr tab or Rex window. To start one:
 
 | From | How |
 | :--- | :--- |
 | The project dashboard | Open `/ws`, select a workstream and press `o` |
 | Pi | `/ws start <slug> [task]` |
 | A shell | `ws start <slug> [task]`. It takes you to the new window. Add `-d` to leave it in the background |
-| A conversation | Ask the agent, for example "create a workstream for this and start a new session on it". It writes the files and passes on the task, and your own session stays free |
+| The agent | Ask it, for example "create a workstream for this and start a new session on it". It writes the files and passes on the task. Your session isn't bound to the new workstream |
 
 An agent in a session that another agent started can't start more sessions. You can still run `/ws start` there yourself.
 
@@ -264,20 +262,16 @@ This needs tmux 3.2 or later, herdr (tested with 0.9.5), or Rex (tested with 1.0
 
 ### Where the session opens
 
-New sessions open in the same place as the one you start them from. If that is herdr inside tmux, you get a herdr tab. If you aren't in any of the three, you get tmux.
-
-Prefer one of them everywhere? Set it in `~/.pi/agent/settings.json`, as `"tmux"`, `"herdr"` or `"rex"`:
+With `sessionManager` set to `"auto"`, the default, a session opens in the tmux, herdr or Rex that the current session runs in. If they are nested, the innermost one is used. Outside all of them, tmux is used. To always use one, set `"tmux"`, `"herdr"` or `"rex"` in `~/.pi/agent/settings.json`:
 
 ```json
 { "workstreams": { "sessionManager": "herdr" } }
 ```
 
-A few things to know:
-
-- **Your project's workstreams stay together.** They share one tmux session, herdr workspace or Rex session. An existing one is used if it already holds the project's workstreams, or if it is in the current folder or the closest folder above it. Otherwise you get a new one, named after the folder. One in your home folder is used only from inside it.
-- **Your environment comes along.** The new session gets the variables of the session or shell you start it from, including what direnv loaded. If you change `.envrc`, restart the session.
-- **You won't get two sessions on one workstream.** If it already has a window, `ws start` takes you there, and `/ws start` tells you where it is. If it's open in a Pi session somewhere else, you get an error instead.
-- **Your current session hands over.** If it is bound to the workstream you start, it lets go first. If the start fails, it's bound again.
+- **Grouping:** the workstreams of a project folder share one tmux session, herdr workspace or Rex session. An existing one is used if it already holds the project's workstreams, or if it is in the current folder or the closest folder above it. Otherwise a new one is created and named after the folder. One in your home folder is used only from inside it.
+- **Environment:** the new session gets the variables of the session or shell that starts it, including those from direnv. Restart the session after changing `.envrc`.
+- **One session per workstream:** if the workstream already has a window, `ws start` goes to it, and `/ws start` tells you where it is. If it is open in a Pi session elsewhere, the start fails.
+- **Binding:** if the current session is bound to the workstream, it is unbound first. If the start fails, it is bound again.
 
 ### The first prompt
 
@@ -305,9 +299,9 @@ To start Pi with other arguments, set the command in `~/.pi/agent/settings.json`
 
 ## Messages between sessions
 
-When your agent starts a session, that session reports back to it, so you don't have to keep checking. No other package is needed.
+A session that was started by an agent reports back to that agent's session. No other package is needed.
 
-| What happens | Is it reported? |
+| Event | Reported |
 | :--- | :--- |
 | All tasks of a phase are checked off | Yes, with the agent's last answer. If the run takes more than another minute, with the title of the latest entry in `status.md` instead |
 | A run fails | Yes, with the error. If several fail in a row, only the first |
@@ -318,20 +312,20 @@ When your agent starts a session, that session reports back to it, so you don't 
 
 The report arrives as a new message, after the current run if there is one. If the receiving session is closed, the report waits up to 7 days. You see it when you resume the session, and the agent reads it with your next prompt.
 
-You can also ask your agent about the other sessions:
+The agent can also query other sessions of the project:
 
-- **"What are the others doing?"** The agent uses `session_status`. For one workstream, it also gets the last answer, the error or the open question.
-- **"Wait for checkout-retries, then continue."** The agent uses `session_wait`. It waits until the sessions you named are done, or one of them needs help. It gives up after 10 minutes unless you ask for longer, and `Esc` stops it.
+| Action | Result |
+| :--- | :--- |
+| `session_status` | The state of each session. With a `slug`, also the last answer, the error or the open question of that session |
+| `session_wait` | Waits until the sessions in `slugs` are done, or one of them needs you, fails, crashes or is closed. Stops after `timeoutMinutes` (default 10) or when you press `Esc` |
 
-Both also work with sessions you started yourself. Those don't send reports.
+Both work with sessions that you started yourself, too. Those don't send reports.
 
-Reports only go one way. A started session can't prompt other sessions, and your agent can't send it a follow-up, so two agents can't keep each other busy. If it needs an answer, go to it, or press `p` in the [dashboard](#dashboard-ws).
+Reports go one way, so that two agents can't prompt each other in a loop. A started session can't prompt other sessions, and the agent that started it can't send it follow-ups. To answer it, go to the session or press `p` in the [dashboard](#dashboard-ws).
 
 ## Worktrees
 
-Two sessions in the same checkout can overwrite each other's work. To avoid that, give a workstream its own git worktree in each repo it changes. Just tell the agent, for example "use worktrees for api and web", or let it decide.
-
-They go in `.worktrees/<slug>/<repo>` in your project folder. These are the options that the agent can set with the tool's `worktree` action:
+A workstream can have its own git worktree in each repo it changes, so that parallel sessions don't edit the same checkout. Tell the agent which repos need one, for example "use worktrees for api and web", or let it decide. It creates them in `<project folder>/.worktrees/<slug>/<repo>`, with the `worktree` action of the tool:
 
 | Parameter | Meaning |
 | :--- | :--- |
@@ -339,16 +333,14 @@ They go in `.worktrees/<slug>/<repo>` in your project folder. These are the opti
 | `branch` | Branch name, the same in every repo. Default: `ws/<slug>`. An existing branch is reused |
 | `base` | What a new branch starts from, such as `origin/main`. Default: the current commit of the repo's shared checkout. Nothing is fetched |
 
-A few things to know:
-
-- **Set up each worktree first.** Git copies only tracked files, so `.env` files and installed dependencies are missing.
-- **Pi still starts in the project folder.** The agent is told to change those repos only in the worktrees, but the extension doesn't enforce it.
-- **Archiving deletes them,** including ignored files such as `node_modules`. Branches always stay, and so does a worktree with uncommitted changes or a detached HEAD.
-- **Worktrees made with plain git don't count.** The extension doesn't find or delete them.
+- Untracked files, such as `.env` and installed dependencies, aren't copied.
+- Pi still starts in the project folder. The agent is told to change those repos only in the worktrees, but the extension doesn't enforce it.
+- Archiving deletes the worktrees, including ignored files such as `node_modules`. It keeps branches, and worktrees with uncommitted changes or a detached HEAD.
+- Worktrees made with plain git aren't tracked.
 
 ### Finishing
 
-Happy with the work? Commit it and tell the agent to finish the workstream. Each repo with a worktree is finished in one of two ways:
+When the work is committed, tell the agent to finish the workstream. The `finish` action handles each worktree with one of two methods:
 
 | Method | What happens |
 | :--- | :--- |
@@ -367,15 +359,15 @@ By default (`auto`), a workstream with a tracker or linked issues uses `request`
 }
 ```
 
-`method` is `"auto"`, `"merge"` or `"request"`. `target` is the branch that the work goes to. If you leave it out, that's the remote's default branch, or else `main` or `master`. In `repos`, you can set both for single repos, by their folder in the project. To choose for just one workstream, tell the agent.
+`method` is `"auto"`, `"merge"` or `"request"`. `target` is the branch that the work goes to. If you leave it out, that's the remote's default branch, or else `main` or `master`. In `repos`, you can set both for single repos, by their folder in the project. To choose for one workstream, tell the agent.
 
 A worktree with uncommitted changes is skipped and reported, and the others still finish. All worktrees stay until you archive the workstream.
 
 ## Dashboard (`ws`)
 
-Which of your sessions needs you right now? Run `ws` in a terminal to find out. It lists the workstreams and Pi sessions of every project on your machine.
+Run `ws` in a terminal to list the workstreams and Pi sessions of every project on the machine. To open it inside Pi, use `/ws all`, `Ctrl+Alt+O`, or `A` in `/ws`.
 
-The ones at the top need you. They have a question, an error, a failed start, or a finished run that you haven't looked at. The rest are grouped by project folder.
+Sessions that need you are listed first. They have a question, an error, a failed start, or a finished run that you haven't looked at. The rest are grouped by project folder.
 
 | Key | Action |
 | :--- | :--- |
@@ -389,28 +381,24 @@ The ones at the top need you. They have a question, an error, a failed start, or
 | `s` | Show or hide stopped workstreams. They are hidden at first, unless nothing is running |
 | `q` | Quit |
 
-**Details.** `Space` shows the question or error, the plan, the next action and the last update. In a terminal under 100 columns, the details replace the list.
+- **Details:** `Space` shows the question or error, the plan, the next action and the last update. In a terminal under 100 columns, the details replace the list.
+- **Context use:** `ctx 74%` is the share of the model's context window that a session has used. It is yellow above 70% and red above 90%. Terminals under 100 columns show it only above 70%. After a compaction it is missing until the model answers again.
+- **Finished runs:** a run counts as looked at after you go to the session from the dashboard or press a key in it. Reading its pane doesn't count, because Pi can't detect that.
+- **Inside Pi:** the session keeps working while the dashboard is open, and `q` returns to it. If `Enter` switches to another session, the dashboard closes.
+- **Environment:** a session started here gets the direnv variables of its own project folder. If that folder has an `.envrc` and direnv isn't on `PATH`, the start fails.
 
-**Context use.** `ctx 74%` is how much of the model's context window a session has used. It's yellow above 70% and red above 90%. A narrow terminal shows it only above 70%. After a compaction it's gone until the model answers again.
+Limits:
 
-**Finished runs.** A session leaves the top of the list once you go to it from the dashboard or press a key in it. Reading along in its pane doesn't count, because Pi can't tell.
-
-**Inside Pi.** You can open the dashboard without leaving Pi, with `/ws all`, `Ctrl+Alt+O`, or `A` in `/ws`. Your session keeps working in the background, and `q` brings you back to it. If `Enter` switches you to another session, the dashboard closes, so open it again there.
-
-**Environment.** A session that you start here gets the variables that direnv loads for its own project folder. If that folder has an `.envrc` and direnv isn't on your `PATH`, it won't start.
-
-If something doesn't show up or open:
-
-- **A project is missing.** Run `ws` in its folder once, or Pi with this extension.
-- **`Enter` can't find a session.** It has to run in tmux, herdr or Rex.
-- **`Enter` only selects a herdr session.** That happens in a tmux inside herdr, because herdr doesn't attach inside itself.
-- **`Enter` only selects a Rex session.** To bring it up from outside that Rex session, you need exactly one open Rex app, with Remote Control turned on.
+- A project is listed after `ws`, or Pi with this extension, has run in its folder once.
+- `Enter` finds only sessions that run in tmux, herdr or Rex.
+- In a tmux inside herdr, `Enter` selects a herdr session but doesn't show it, because herdr can't attach inside itself.
+- From outside a session's own Rex session, `Enter` shows it only if exactly one Rex app is open, with Remote Control turned on. Otherwise it only selects it.
 
 ### Side pane (`ws side`)
 
-Want the list on screen all the time? The side pane shows it in a narrow form next to your session. Open it with `/ws side` in Pi, with a [key](#a-key-for-the-side-pane), or by running `ws side` in a pane of your own.
+The side pane shows the same list in a narrow form next to a session. Open it with `/ws side` in Pi, with a [key](#a-key-for-the-side-pane), or by running `ws side` in a pane.
 
-`Enter` shows the selected session next to it. What that looks like depends on where the side pane is:
+`Enter` shows the selected session next to it:
 
 | Side pane is in | What `Enter` does |
 | :--- | :--- |
@@ -434,7 +422,7 @@ For Rex, run `ws keys` in a Rex terminal, because only those have Rex's command 
 
 ## Notifications
 
-You don't have to watch your sessions. You get a notification when one of these happens in a session bound to a workstream:
+A session bound to a workstream sends a notification for these events:
 
 | Event | Meaning |
 | :--- | :--- |
@@ -442,7 +430,7 @@ You don't have to watch your sessions. You get a notification when one of these 
 | `error` | A run failed |
 | `finished` | A run and its subagents finished |
 
-Where it comes from depends on what the session runs in. With herdr inside tmux or Rex, it's herdr.
+The source depends on what the session runs in. For herdr inside tmux or Rex, it is herdr.
 
 | Session runs in | Notification |
 | :--- | :--- |
@@ -452,7 +440,7 @@ Where it comes from depends on what the session runs in. With herdr inside tmux 
 
 In tmux or a plain terminal, your terminal app has to support OSC 9 notifications. Ghostty, iTerm2, kitty and WezTerm do, and so does Rex when tmux runs in it. In tmux, the notification goes to the terminal you used last.
 
-You won't be notified about a session you're looking at, or about something that you deal with in the first 3 seconds. In tmux, Pi can only tell what you're looking at if `~/.tmux.conf` has `set -g focus-events on`. Without it, Pi goes by whether you typed in the session in the last 30 seconds, so you can miss the end of a short run.
+Nothing is sent if the session has the focus, or if you press a key in it or the event is over within 3 seconds. In tmux, Pi detects focus only if `~/.tmux.conf` has `set -g focus-events on`. Without it, a session that you typed in during the last 30 seconds counts as focused, so a short run can finish without a notification.
 
 To choose the events or use a program of your own, set `notify` in `~/.pi/agent/settings.json`, then run `/reload`. Set it to `false` to turn this extension's notifications off. This doesn't change what herdr and Rex send.
 

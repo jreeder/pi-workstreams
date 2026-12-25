@@ -1,149 +1,182 @@
-# Working with workstreams
+# Workstream workflow
 
-You know the feeling: it's Monday, you open a new Pi session, and it knows nothing about what you did on Friday. So you explain it all again. For a small fix that's fine. For work that takes a week, or when you have four things going at once, it isn't.
+A workstream is a folder of Markdown files that holds the state of one piece of work: scope, decisions, plan, log and next action. Pi sessions read and update the files through the `workstream` tool, so the state isn't tied to one session's context.
 
-Workstreams fix that by keeping what matters in files. Each piece of work gets a folder with its goal, plan, progress and next step, and the agent updates it while you work together. Any new session can read it and continue.
+The workflow:
 
-In this guide you'll take one workstream from start to finish. The example is a made-up project called `shop`, where failed payments need retries. You only need to know Pi and git. For all commands and settings, see the [README](../README.md).
+1. [Set up](#1-set-up-the-project) a workstreams folder, once per project.
+2. [Create](#2-create-a-workstream) a workstream and review its plan.
+3. [Work](#3-work-on-it) in a session that is bound to it.
+4. [Hand off](#4-hand-off-to-a-new-session) when you end the session. Repeat 3 and 4 until the plan is done.
+5. [Finish](#5-finish-and-archive): merge or open pull requests, then archive.
 
-## Set up your project
+You can do this in one session at a time, or run [several workstreams in parallel](#parallel-workstreams). The [README](../README.md) has the reference for all commands and settings.
 
-Start Pi in the folder that contains everything the work touches. For a single repo, that's the repo. `shop` has two repos, so you start in the folder above them. Then run this once:
+## 1. Set up the project
+
+Run Pi in the folder that contains all the code the work touches. This can be a repo, or a plain folder with several repos in it. Create the workstreams folder:
 
 ```text
 /ws init workstreams
 ```
 
-You now have a place for your workstreams, next to the code:
+Result, for a project with two repos:
 
 ```text
-shop/
-├── api/              git repo
-├── web/              git repo
+project/
+├── api/                  git repo
+├── web/                  git repo
 └── workstreams/
-    ├── active/       what you're working on
-    └── completed/    what's done
+    ├── active/
+    │   └── README.md     index of active workstreams
+    └── completed/
 ```
 
-Commit these files if you like. The extension never does it for you.
+The extension doesn't commit these files. Put them under version control if you want history.
 
-## Create a workstream
+## 2. Create a workstream
 
-Start with a conversation, as you normally would. Once you know what you want, ask the agent to write it down:
+Discuss the work with the agent, then have it write the result down:
 
-> Create a workstream called checkout-retries. Write up the scope, what we decided and why, and a plan in phases.
+> Create a workstream called checkout-retries. Write the scope, decisions and a plan in phases.
 
-You get a folder called `active/checkout-retries/`, with four main files:
+Or run `/ws new checkout-retries` to get the templates and fill them in yourself. Both create `workstreams/active/checkout-retries/` and bind the session to it.
 
-| File | What it's for |
+| File | Contents |
 | :--- | :--- |
-| `context.md` | What you're doing, and what you decided |
-| `plan.md` | The tasks, split into phases |
-| `status.md` | What got done, and when |
-| `handoff.md` | Where things stand, and what to do next |
+| `context.md` | Goal, scope, baseline, decisions, constraints, linked issues |
+| `plan.md` | Phases. Each has a goal, tasks and an exit gate |
+| `status.md` | Dated log. Entries are added, not rewritten |
+| `handoff.md` | Current state, branches, open problems, next action |
+| `records/` | Research, design notes, test results |
 
-Take a few minutes to read the first two before any work starts. Ask yourself:
+A phase in `plan.md` looks like this:
 
-- Would someone who wasn't in this conversation understand it? The next session won't have been.
-- Does each phase end with something you can check, such as passing tests?
-- Could half of it go ahead without the other half? Then make it two workstreams.
+```markdown
+## Phase 1 — Retry failed charges
 
-Prefer to write it yourself? Run `/ws new checkout-retries` and fill in the files.
+**Goal:** Retry charges that fail with a timeout.
 
-## Do the work
+- [x] `P1.1` Add a retry queue
+- [ ] `P1.2` Limit retries to 3
 
-A session works on one workstream at a time, the one it's bound to. The session that created `checkout-retries` is bound to it already. Anywhere else, run:
-
-```text
-/ws use checkout-retries
+**Exit gate:** Integration tests pass.
 ```
 
-The agent gets a short summary with your next prompt, so it knows the current phase and the next step. It gets a new one whenever Pi compacts the conversation.
+Review `context.md` and `plan.md` before the work starts:
 
-Now work as you always do. The agent checks off tasks and logs what it finished, and you can follow along in the widget under the editor. Want to see the files? Run `/ws`.
+- Later sessions see the files, not the conversation. Anything they need has to be in there.
+- A phase is complete when all its tasks are checked. Progress and reports to other sessions are based on that, so split phases at points that can be verified.
+- Work that can be done independently and in parallel should be a separate workstream.
 
-> [!TIP]
-> If the widget says `● unsynced`, the agent has edited code without updating the workstream. Ask it to do that.
+## 3. Work on it
 
-### Stop and pick it up later
+A session is bound to one workstream at a time. To bind one:
 
-Done for the day, or is the session starting to forget things? Run:
+| Where | Command |
+| :--- | :--- |
+| In Pi | `/ws use checkout-retries` |
+| When starting Pi | `pi --workstream checkout-retries` |
+
+The agent gets a summary with the next prompt: paths, progress, current phase, latest log entry, next action and worktrees. It gets it again after each compaction.
+
+While it works, the agent checks off tasks in `plan.md` and adds milestones to `status.md`. Progress is shown in the footer and in a widget below the editor. `● unsynced` in the widget means that files were edited three or more times without an update to the workstream. Ask the agent to update it.
+
+`/ws` opens the files and the task list. You can also edit the files in any editor.
+
+## 4. Hand off to a new session
+
+Before you close a session, or when its context gets too full:
 
 ```text
 /ws handoff
 ```
 
-The agent writes down where things stand and what comes next. In your next session, run `/ws use checkout-retries` and say "continue".
+The agent updates `handoff.md` and `status.md`, and syncs the other files. In the new session, bind the workstream and tell the agent to continue.
 
-## Run several at once
+## 5. Finish and archive
 
-Say you want the retries built while you work on something else. Hand them over:
+Review the changes. If the work was done in [worktrees](#worktrees), tell the agent:
 
-> Start a new session on checkout-retries and have it begin with phase 1. Use worktrees for api and web.
+> Commit the changes and finish the workstream.
 
-A new Pi session opens in its own tmux window, herdr tab or Rex window, and starts working. Yours is free for the next thing.
+What happens in each repo depends on the workstream:
 
-**Why worktrees?** Two sessions in the same checkout can overwrite each other's work. With worktrees, each has its own copy of the repo, on its own branch. They don't include untracked files, so the new session first has to install dependencies and set up any `.env` files. If only one session works in a repo, you don't need one.
-
-**How do you know when it's done?** Your session gets a message when a phase is complete, a run fails or the other agent is stuck. If it's stuck on a question, you answer it, because your agent can't.
-
-You can also start a session yourself, with `/ws start checkout-retries`, or `ws start checkout-retries` in a shell. That one won't send messages, but you can find it in the dashboard.
-
-## See who needs you
-
-Once you have a few sessions running, open the dashboard. Run `ws` in a terminal, and you'll see the sessions of every project, with the ones waiting for you at the top.
-
-| Press | To |
+| Workstream | Default |
 | :--- | :--- |
-| `n` | Go to the session that has waited longest |
-| `Space` | See a workstream's plan and last update |
-| `p` | Send a prompt to a session without leaving the dashboard |
-| `o` | Start a session for a workstream |
+| No linked issues, or the repo has no remote | Fast-forward the local main branch to the workstream's branch. Nothing is pushed. If main has other commits, the agent merges main into the worktree and tests there first |
+| Linked issues | Push the branch and open a pull or merge request |
 
-Press `n`, answer the question, come back, and repeat until nothing is waiting.
+You can [change the default](../README.md#finishing), or tell the agent which method to use. Without worktrees, commit and merge as usual.
 
-If you'd rather keep the list in view, run `/ws side` to open it next to your session. You can also get a [notification](../README.md#notifications) when a session needs you.
-
-## Keep your issue tracker up to date
-
-If your team follows the work in GitHub, GitLab or Jira, link the issue to the workstream. Nothing syncs on its own, so you decide when something changes.
-
-| When | Run |
-| :--- | :--- |
-| You start from an existing issue | `/ws new --from owner/repo#42` |
-| The workstream already exists | `/ws link owner/repo#42` |
-| You want to see what changed in the tracker | `/ws pull`, then `/ws reconcile` to update your plan |
-| You reached a milestone | `/ws publish`. You can edit the comment before it's posted |
-| You found something for later | `/ws issue <title>` |
-
-[Issue trackers](../README.md#issue-trackers) in the README says what you need for each one.
-
-## Finish up
-
-All phases done? Look over the changes in the worktrees. If you're happy with them, say:
-
-> Commit everything and finish the workstream.
-
-- **No linked issue:** the agent merges the work into your local main branch. It doesn't push anything.
-- **Linked issue:** the agent pushes the branches and opens pull or merge requests.
-
-You can [change this](../README.md#finishing), or tell the agent which one you want. If you didn't use worktrees, skip this step and commit and merge as usual.
-
-Once everything is merged, put the workstream away:
+After everything is merged:
 
 ```text
 /ws archive
 ```
 
-It moves to `completed/`, where you can still read it, and its worktrees are deleted. Your branches stay, and so does any worktree with uncommitted changes.
+This moves the folder to `completed/` and deletes the worktrees. Branches are kept, and so are worktrees with uncommitted changes.
 
-## If something goes wrong
+## Parallel workstreams
 
-| What you see | What to do |
+Each workstream can have its own Pi session, in a tmux window, herdr tab or Rex window.
+
+### Start a session
+
+| Started from | How | Reports back |
+| :--- | :--- | :--- |
+| The agent in your session | "Start a new session on checkout-retries and begin with phase 1" | Yes, to your session |
+| Pi | `/ws start checkout-retries [task]` | No |
+| A shell | `ws start checkout-retries [task]` | No |
+
+If your session is bound to that workstream, it is unbound first.
+
+A session that reports back sends a message when a phase is complete, a run fails or the agent is blocked. Your agent can't reply to it. Answer in that session, or send it a prompt from the dashboard.
+
+### Worktrees
+
+Sessions that change the same repo need separate checkouts. Tell the agent which repos need a worktree:
+
+> Use worktrees for api and web.
+
+It creates them in `.worktrees/checkout-retries/`, on the branch `ws/checkout-retries` in each repo. Untracked files, such as `.env` and installed dependencies, aren't copied and have to be set up in each worktree.
+
+### Monitor sessions
+
+`ws` in a shell, or `Ctrl+Alt+O` in Pi, opens a dashboard with the sessions of all projects on the machine. Sessions that wait for input, failed, or finished since you last looked are listed first.
+
+| Key | Action |
 | :--- | :--- |
-| Dates or progress are out of date | Run `/ws sync`. `/ws lint` shows what's still wrong |
-| The agent has forgotten the workstream | Check that the footer shows it. If not, run `/ws use <slug>` |
-| `ws start` says it's already open in another session | Use that session, or run `/ws off` in it |
-| `ws start` says the task wasn't sent | The session is already running. Send the task with `p` in the dashboard |
+| `n` | Go to the session that has waited longest |
+| `Enter` | Go to the selected session |
+| `Space` | Show its plan, last update and next action |
+| `p` | Send it a prompt |
+| `o` | Start a session for a workstream |
+
+`/ws side` shows the same list in a narrow pane next to the session. See also [notifications](../README.md#notifications).
+
+## Issue trackers
+
+Linking a workstream to GitHub, GitLab or Jira issues is optional. Nothing syncs automatically.
+
+| Command | Action |
+| :--- | :--- |
+| `/ws new --from owner/repo#42` | Create a workstream from an issue |
+| `/ws link owner/repo#42` | Link an issue to the current workstream |
+| `/ws pull` | Fetch issue status and compare it with the plan |
+| `/ws reconcile` | Check off tasks whose issues are closed, and add missing child issues to the plan |
+| `/ws publish` | Draft a status comment, open it for editing, then post it |
+| `/ws issue <title>` | Create a follow-up issue |
+
+See [Issue trackers](../README.md#issue-trackers) for requirements.
+
+## Troubleshooting
+
+| Problem | Fix |
+| :--- | :--- |
+| Dates, progress or the index are out of date | `/ws sync`. `/ws lint` lists what is left |
+| The agent doesn't use the workstream | Check that the footer shows it. If not, `/ws use <slug>` |
+| `ws start`: already open in another Pi session | Use that session, or run `/ws off` in it |
+| `ws start`: the task was not sent | The session is already running. Send the task with `p` in the dashboard |
 | A project is missing from the dashboard | Run `ws` in its folder once |
-| A worktree is still there after archiving | It has uncommitted changes, or isn't on a branch. Save what you need, then run `git worktree remove` |
+| A worktree is left after archiving | It has uncommitted changes or a detached HEAD. Save what you need, then run `git worktree remove` |
