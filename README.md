@@ -1,35 +1,46 @@
 # pi-workstreams
 
-Local-first workstream creation, canonical `workstream/v1` Markdown templates, session progress HUD, and issue tracker bridge for [Pi](https://pi.dev).
+A [Pi](https://pi.dev) extension for running several long pieces of work side by side. Each one is a **workstream**: a folder of Markdown files with its goal, plan, progress log and handoff notes. Pi sessions attach to a workstream, keep its files up to date, and can pick it up again days later without the old conversation.
 
-## Features
+- **Plans that outlive a session:** the agent reads and updates the files through a `workstream` tool, and gets a short summary when a session attaches and after each compaction. The files are plain Markdown in your own repo.
+- **One session per workstream:** open each workstream in its own Pi session, in tmux, herdr or Rex, with its own git worktrees.
+- **One view of everything:** `ws` shows the workstreams and sessions of every project on the machine, with the ones that need you first.
+- **Agents that report back:** a session that an agent starts tells it when a phase is complete, a run fails or it is blocked.
+- **Issue trackers:** link GitHub, GitLab or Jira issues, compare their status with the plan, and post updates. Nothing syncs by itself.
 
-- **Canonical `workstream/v1` templates with legacy compatibility:** Scaffolds consistent `context.md`, `plan.md`, `status.md`, `handoff.md`, and `records/README.md` files (with optional YAML frontmatter and an auto-maintained `## Phase Overview` table), while tolerantly parsing existing Markdown-only workstreams and tail-reading large `status.md` logs.
-- **Cross-file drift validation:** Flags stale `context.md` dates/statuses, unchecked items in completed phases, missing index entries in `active/README.md`, and legacy format notices.
-- **Prompt-cache-safe session binding:** Persists per-session, branch-aware bindings via `pi.appendEntry` (`getBranch()` replay across `/tree`). Context injection uses a single compact append-only tail custom message on bind/switch/post-compaction and never mutates the system prompt prefix.
-- **Four TUI surfaces:**
-  - Footer status badge (`ctx.ui.setStatus("workstream", ...)`) compatible with `pi-powerline-footer`
-  - Terminal/tmux window title (`pi · <repo> [<slug>]`)
-  - Collapsible `belowEditor` progress widget (`Alt+Shift+W` or click heading in fullscreen mode) with multi-session/side-agent presence badges
-  - Interactive `/ws` dashboard overlay (`Ctrl+Shift+W`) with scrollable `Plan`, `Status`, `Context`, `Handoff`, and `Issues` tabs (arrows, `PgUp`/`PgDn`, `Home`/`End`), inline checklist toggling, live cross-session presence, and one-key tracker reconciliation
-- **Cross-session presence:** Each Pi session bound to a workstream keeps a status card in `~/.pi/ws/status/` (see [Status Cards](#status-cards)). `/ws`, `/ws who`, and `workstream({ action: "list" | "inspect" })` show them alongside live `pi-side-agents` worktrees (`.pi/side-agents/registry.json`).
-- **Issue tracker bridge (local-first):** Explicit pull/reconcile/publish/create workflows via built-in `gh` (GitHub), `glab` (GitLab), and Pi MCP bridge (`mcp-atlassian` Jira) adapters, interactive drift reconciliation in `[5 Issues]` (`Space`/`x`/`X` to check off remote-Done tasks, `i`/`I` to import unlinked Epic children), plus a `pi.events` hook (`workstreams:register-tracker`) for custom adapters.
-- **Bundled agent skill:** Ships `skills/workstreams/SKILL.md` so agents follow canonical file responsibilities automatically.
+**New here?** Read the [workflow guide](docs/workflow.md). It follows a piece of work from idea to archive. This README is the reference.
+
+## Contents
+
+- [Installation](#installation)
+- [Quick Start](#quick-start)
+- [Workstream Files](#workstream-files)
+- [Commands & Shortcuts](#commands--shortcuts)
+- [The `workstream` Tool](#the-workstream-tool)
+- [Configuration](#configuration)
+- [Starting Workstreams](#starting-workstreams)
+- [Messages Between Sessions](#messages-between-sessions)
+- [Worktrees](#worktrees)
+- [Dashboard (`ws`)](#dashboard-ws)
+- [Notifications](#notifications)
+- [Issue Trackers](#issue-trackers)
+- [Status Cards](#status-cards)
+- [Development](#development)
 
 ## Installation
 
 ```bash
-# Try for one session
-pi -e ./Code/pi-extensions/pi-workstreams
-
-# Or install permanently into ~/.pi/agent/settings.json
-pi install ./Code/pi-extensions/pi-workstreams
-
-# Or install from git
 pi install https://github.com/jreeder/pi-workstreams
 ```
 
-Update a git install with `pi update --extensions`, then restart open Pi sessions.
+Update with `pi update --extensions`, then restart open Pi sessions.
+
+To use a local checkout instead:
+
+```bash
+pi install ./pi-workstreams   # installs it permanently
+pi -e ./pi-workstreams        # tries it for one session
+```
 
 ### The `ws` shell command
 
@@ -43,81 +54,185 @@ ln -s ~/.pi/agent/git/github.com/jreeder/pi-workstreams/bin/ws.js ~/.local/bin/w
 
 For a local checkout, link its `bin/ws.js`. The link keeps working after updates, and there is nothing to build. `ws` needs Node 22.18 or later (23.6 or later for Node 23).
 
+## Quick Start
+
+1. Start `pi` in your project folder. This can be a git repo, or a plain folder that holds several repos.
+2. Choose where the workstreams live, once per project: `/ws init workstreams`.
+3. Create a workstream: `/ws new checkout-retries`. Your session is now bound to it.
+4. Tell the agent what you want, and ask it to write the scope and plan into the workstream.
+5. Work through the plan. The agent checks off tasks and logs progress. `Ctrl+Shift+W` shows where things stand.
+6. Before you stop, run `/ws handoff`. To continue later, run `/ws use checkout-retries` in a new session.
+7. When everything is done, run `/ws archive`.
+
+To run several workstreams at once, see the [workflow guide](docs/workflow.md#run-workstreams-in-parallel).
+
+## Workstream Files
+
+```text
+workstreams/
+├── active/
+│   ├── README.md              index of active workstreams, partly generated
+│   └── checkout-retries/
+│       ├── context.md         goal, scope, decisions, constraints, linked issues
+│       ├── plan.md            phases with tasks and exit gates
+│       ├── status.md          log of what happened, newest entry last
+│       ├── handoff.md         current state and the exact next action
+│       └── records/           research, design notes, test evidence
+└── completed/                 archived workstreams
+```
+
+A root without `active/`, with the workstream folders directly in it, works too.
+
+- **Format:** new files follow the `workstream/v1` templates, with YAML frontmatter and a generated `## Phase Overview` table in `plan.md`. Older Markdown-only workstreams are still read. `/ws migrate` adds the missing parts and keeps your text.
+- **Phases:** a phase is complete when all its tasks are checked off.
+- **Drift:** the files are checked against each other, for example for a stale date in `context.md`, open tasks in a phase marked complete, or a workstream missing from the index. `/ws lint` lists the findings, and `/ws sync` updates the dates, lifecycle, overview and index.
+- **Lifecycle:** `active`, `queued`, `blocked`, `ready-to-archive` or `completed`. `/ws sync` changes an active workstream to `ready-to-archive` when all its tasks are done.
+
+To use your own templates, put any of `context.md`, `plan.md`, `status.md`, `handoff.md` and `records-readme.md` in `.pi/workstreams/templates/`. Start from the ones in [`templates/`](templates).
+
+## Commands & Shortcuts
+
+### In Pi
+
+| Trigger | Action |
+| :--- | :--- |
+| `/ws` or `Ctrl+Shift+W` | Open the [project dashboard](#project-dashboard-ws) |
+| `/ws all`, `Ctrl+Alt+O` or `A` in `/ws` | Open the [dashboard of all projects](#dashboard-ws) |
+| `/ws side` | Open the [side pane](#side-pane-ws-side) next to the current session |
+| `Alt+Shift+W` (or click its heading in fullscreen mode) | Expand or collapse the progress widget |
+| `/ws init [path]` | Create a workstreams root, by default `project_docs/workstreams`, and save it in `.pi/workstreams.json` |
+| `/ws root [path]` | Set or switch the root, and save it in `.pi/workstreams.json` |
+| `/ws new <slug> [--from <ISSUE>]` | Create a workstream and bind the session to it, optionally from an issue |
+| `/ws use [slug]` or `/ws <slug>` | Bind the session to a workstream |
+| `/ws off` | Detach the session |
+| `/ws start <slug> [task]` or `o` in `/ws` | [Open a workstream in its own Pi session](#starting-workstreams) |
+| `/ws log <note>` | Add a dated entry to `status.md` |
+| `/ws handoff` | Ask the agent to update `handoff.md` and `status.md`, and sync |
+| `/ws sync [slug]` | Update dates, lifecycle, phase overview and index |
+| `/ws lint [slug]` | List format problems and drift between files |
+| `/ws migrate [slug]` | Upgrade an older workstream to `workstream/v1` |
+| `/ws archive [slug]` | Move a workstream to `completed/`, and delete its [worktrees](#worktrees) |
+| `/ws link`, `pull`, `reconcile`, `publish`, `issue` | Work with [issue trackers](#issue-trackers) |
+| `/ws who` | Show the sessions and `pi-side-agents` bound to workstreams of this project |
+
+A bound session also shows its workstream in the footer, the terminal title and a progress widget below the editor. In the footer and the widget, `⚠2` means 2 drift findings, and `⇅2` means 2 differences with the issue tracker. The widget shows `● unsynced` after three file edits without an update to the workstream.
+
+### In a shell
+
+| Command | Action |
+| :--- | :--- |
+| `ws` | Open the [dashboard of all projects](#dashboard-ws). With `--once`, it quits after switching to a session |
+| `ws side` | Open the narrow [side pane](#side-pane-ws-side) version |
+| `ws keys` | Print settings for a [side pane key](#a-key-for-the-side-pane) |
+| `ws start <slug> [task]` | [Start a workstream](#starting-workstreams) and go to it. `-d` leaves it in the background |
+| `pi --workstream <slug>` | Start Pi in the current terminal, bound to a workstream |
+
+### Project dashboard (`/ws`)
+
+The list of this project's workstreams is on the left, and the files of the selected one are on the right.
+
+| Key | Action |
+| :--- | :--- |
+| `↑`/`↓` or `k`/`j` | Move in the list or the open tab. `PgUp`, `PgDn`, `Home` and `End` work too |
+| `←`/`→` | Switch between the list and the tab |
+| `Tab` | Switch between active and completed workstreams |
+| `1` to `5` | Open Plan, Status, Context, Handoff or Issues. Issues is there only with linked issues |
+| `Enter` | Bind the session to the selected workstream |
+| `o` | Open it in its own Pi session, with an optional task |
+| `Space` | In Plan, check or uncheck the selected task. In Issues, resolve the selected difference |
+| `n`, `d` | Create a workstream, or detach the session |
+| `l`, `s`, `h` | Log a note, sync, or ask the agent for a handoff |
+| `m`, `a` | Migrate or archive |
+| `r`, `p`, `c` | Pull issues, publish a status comment, or create an issue |
+| `x`/`X`, `i`/`I` | In Issues, check off tasks that are done remotely, or import child issues: the selected one, or all |
+| `R`, `A` | Set the root, or open the dashboard of all projects |
+| `Esc` or `q` | Close |
+
+## The `workstream` Tool
+
+The agent uses one tool, `workstream`, for everything. The bundled [skill](skills/workstreams/SKILL.md) tells it how and when. You normally just ask, for example "add a phase for the migration" or "what is left on this workstream?".
+
+| Actions | Use |
+| :--- | :--- |
+| `list`, `inspect`, `select` | Find a workstream, read a summary of it, bind the session |
+| `create`, `add_phase`, `add_task`, `check` | Set up and update the plan |
+| `log`, `handoff`, `sync`, `validate`, `migrate`, `archive` | Keep the files up to date |
+| `start`, `session_status`, `session_wait`, `report` | [Start sessions](#starting-workstreams) and [exchange messages](#messages-between-sessions) with them |
+| `worktree`, `finish` | [Create git worktrees](#worktrees), and bring their work to the main branches |
+| `link`, `pull`, `reconcile`, `publish`, `create_issue` | Work with [issue trackers](#issue-trackers) |
+
+When Pi has a UI, `archive`, `create_issue` and posting with `publish` ask you first.
+
+The summary that a bound session gets is added as a message at the end of the conversation. The system prompt is never changed, so the prompt cache stays valid.
+
 ## Configuration
 
-Auto-discovers workstreams roots walking upward from `cwd`:
+Nothing has to be configured if your workstreams are in one of the usual folders. The extension looks for the root in this order, and in steps 1 and 3 it also searches the parent folders:
 
-1. Explicit `.pi/workstreams.json`
-2. Configured `"workstreams.root"` in `<cwd>/.pi/settings.json` or `~/.pi/agent/settings.json`
-3. Conventional folders: `workstreams/`, `project_docs/workstreams/`, `docs/workstreams/`, `.workstreams/` (supports both `active/` + `completed/` layout and flat workstream subfolders)
+1. `.pi/workstreams.json`
+2. `workstreams.root` in `<cwd>/.pi/settings.json` or `~/.pi/agent/settings.json`
+3. `workstreams/`, `project_docs/workstreams/`, `docs/workstreams/` or `.workstreams/`
 
-### User & Shortcut Settings (`settings.json`)
+Settings can be in three files. Later ones win:
 
-Configure global defaults and keyboard shortcuts in `~/.pi/agent/settings.json` (or per-repo overrides in `<repo>/.pi/settings.json` or `.pi/workstreams.json`):
+| File | Scope | Where in the file |
+| :--- | :--- | :--- |
+| `~/.pi/agent/settings.json` | All projects | Under `"workstreams"` |
+| `<cwd>/.pi/settings.json` | One project | Under `"workstreams"` |
+| `.pi/workstreams.json` | One project | At the top level |
+
+These can be in any of them:
+
+| Setting | Default | Meaning |
+| :--- | :--- | :--- |
+| `root` | found as above | The workstreams folder |
+| `widgetPlacement` | `"belowEditor"` | Or `"aboveEditor"` |
+| `autoInjectContext` | `true` | Give the agent the summary of the bound workstream |
+| `shortcuts.dashboard` | `"ctrl+shift+w"` | Open `/ws` |
+| `shortcuts.toggleWidget` | `"alt+shift+w"` | Expand or collapse the widget |
+| `shortcuts.allProjects` | `"ctrl+alt+o"` | Open the dashboard of all projects |
+| `finish` | `auto` | How [finished work](#finishing) reaches the main branches |
+
+Set a shortcut to `"off"` to disable it. Run `/reload` after changing one.
+
+These are read only from `~/.pi/agent/settings.json`, so that a cloned repo can't choose what runs on your machine:
+
+| Setting | Default | Meaning |
+| :--- | :--- | :--- |
+| `sessionManager` | `"auto"` | [Where new sessions open](#starting-workstreams): `"tmux"`, `"herdr"` or `"rex"` |
+| `launchCommand` | `["pi"]` | [How Pi is started](#starting-workstreams) in new sessions |
+| `startPrompt` | none | [A prompt around the task](#starting-workstreams) of each new session |
+| `notify` | `true` | [Notifications](#notifications) |
+| `linkWs` | `true` | [Link the `ws` command](#the-ws-shell-command) |
+
+These are read only from `.pi/workstreams.json`:
+
+| Setting | Default | Meaning |
+| :--- | :--- | :--- |
+| `tracker` | none | `provider` and `project` for creating workstreams [from issues](#issue-trackers) |
+| `activeDir`, `completedDir`, `indexFile` | `active`, `completed`, `active/README.md` | Folder layout, relative to the root |
+| `templatesDir` | `.pi/workstreams/templates` | Your own templates, relative to the project folder |
+
+For example, in `~/.pi/agent/settings.json`:
 
 ```json
 {
   "workstreams": {
-    "root": "workstreams",
-    "widgetPlacement": "belowEditor",
-    "autoInjectContext": true,
-    "shortcuts": {
-      "dashboard": "ctrl+shift+w",
-      "toggleWidget": "alt+shift+w",
-      "allProjects": "ctrl+alt+o"
-    }
+    "startPrompt": "/orchestrator \"{{task}}\"",
+    "shortcuts": { "toggleWidget": "off" }
   }
 }
 ```
 
-Precedence (lowest → highest): built-in defaults → `~/.pi/agent/settings.json` → `<cwd>/.pi/settings.json` → nearest `.pi/workstreams.json`. Set any shortcut to `"off"` (or `false`) to disable it, then run `/reload`.
-
-### Project Config (`.pi/workstreams.json`)
-
-Optional per-repository `.pi/workstreams.json`:
+And in a project's `.pi/workstreams.json`:
 
 ```json
 {
   "root": "project_docs/workstreams",
-  "indexFile": "active/README.md",
-  "widgetPlacement": "belowEditor",
-  "autoInjectContext": true,
-  "shortcuts": {
-    "dashboard": "ctrl+shift+w",
-    "toggleWidget": "alt+shift+w",
-    "allProjects": "ctrl+alt+o"
-  },
-  "tracker": {
-    "provider": "jira",
-    "project": "PROJ"
-  }
+  "tracker": { "provider": "jira", "project": "PROJ" },
+  "finish": { "target": "develop" }
 }
 ```
-
-Project-specific template overrides can be placed in `.pi/workstreams/templates/{context,plan,status,handoff,records-readme}.md`.
-
-## Commands & Shortcuts
-
-| Trigger | Action |
-| :--- | :--- |
-| `/ws` or `Ctrl+Shift+W` | Open interactive Workstreams dashboard overlay |
-| `/ws all`, `Ctrl+Alt+O` or `A` in `/ws` | Open the [dashboard of all projects](#dashboard-ws) |
-| `/ws side` | Open the [side pane](#side-pane-ws-side) next to the current session |
-| `Alt+Shift+W` (or click widget heading) | Toggle `belowEditor` progress bar expanded/collapsed |
-| `/ws start <slug> [task]` / `o` in `/ws` | Open a workstream in its own Pi session, in tmux, herdr or Rex |
-| `/ws use [slug]` / `/ws off` | Bind or detach the current session |
-| `/ws root [path]` / `R` in `/ws` | Set or switch the workstreams root folder (saves to `.pi/workstreams.json`) |
-| `/ws new <slug> [--from <ISSUE>]` | Scaffold a canonical workstream (optionally seeded from an issue) |
-| `/ws log <note>` | Append a dated progress entry to `status.md` |
-| `/ws sync [slug]` | Reconcile `plan.md`, `context.md`, `handoff.md`, `Phase Overview`, and `active/README.md` |
-| `/ws lint [slug]` | Run format and cross-file drift checks |
-| `/ws migrate [slug]` | Upgrade a legacy workstream to `workstream/v1` while preserving prose |
-| `/ws handoff` | Ask the agent to refresh `handoff.md`, `status.md`, and sync docs |
-| `/ws archive [slug]` | Move `active/<slug>` to `completed/<slug>` and update `active/README.md` |
-| `/ws link <ISSUE>` | Attach a remote issue ID to the active workstream |
-| `/ws pull` / `/ws reconcile` / `/ws publish` / `/ws issue` | Pull remote status & drift, reconcile remote-Done tasks & Epic children into `plan.md`, post a reviewed status comment, or spawn a linked follow-up issue |
-| `/ws who` | Show active Pi sessions and `pi-side-agents` currently bound to workstreams |
-| `pi --workstream <slug>` | Bind a workstream on startup |
 
 ## Starting Workstreams
 
@@ -128,7 +243,7 @@ Each workstream can run in its own Pi session, in a tmux window, herdr tab or Re
 - Ask the agent, for example "create a workstream for this and start a new session on it". It creates the workstream without binding your session, writes its docs, and starts the new session with the task. An agent-started session can't start others itself, but you can still use `/ws start` there.
 - `ws start <slug> [task]` in a shell. It then takes you to the window, or leaves it in the background with `-d`.
 
-This needs tmux 3.2 or later, herdr (tested with 0.9.5), or Rex (tested with 1.0.1). To use `ws` in a shell, [link it first](#the-ws-shell-command).
+This needs tmux 3.2 or later, herdr (tested with 0.9.5), or Rex (tested with 1.0.1). These tests ran on Linux. macOS and the Rex app haven't been tested yet. To use `ws` in a shell, [link it first](#the-ws-shell-command).
 
 **tmux, herdr or Rex:** the new session opens in whichever of them started the current one. If they are nested, that is the inner one: from herdr inside tmux or Rex, you get a herdr tab. Outside all of them, tmux is used. To always use one of them, set it in `~/.pi/agent/settings.json`:
 
@@ -306,6 +421,31 @@ To choose the events or use a program of your own, set `notify` in `~/.pi/agent/
   }
 }
 ```
+
+## Issue Trackers
+
+The files are the source of truth. Remote issues are read or changed only when you or the agent ask for it.
+
+| Tracker | Issue IDs | Needs |
+| :--- | :--- | :--- |
+| GitHub | `#42`, `owner/repo#42` | `gh`, signed in |
+| GitLab | `#42`, `group/project#42` | `glab`, signed in |
+| Jira | `PROJ-42` | The `mcp-atlassian` MCP server in Pi. Slash commands pass the work to the agent |
+
+`#42` is taken for a GitHub issue unless the tracker is known to be GitLab. For new workstreams, set `"tracker": { "provider": "gitlab" }` in `.pi/workstreams.json`. For an existing one, tell the agent to link the issue as a GitLab issue.
+
+| Command | Action |
+| :--- | :--- |
+| `/ws new [slug] --from <ISSUE>` | Create a workstream with the issue's title and the first paragraph of its description. If you ask the agent instead, child issues also become tasks |
+| `/ws link <ISSUE>` | Link an issue. The first one becomes the parent |
+| `/ws pull` | Get the current status of the linked issues, and compare it with the plan |
+| `/ws reconcile [slug]` | Check off tasks whose issues are done, and add child issues that the plan lacks. Uses what the last pull found |
+| `/ws publish [ISSUE]` | Draft a status comment, let you edit it, and post it |
+| `/ws issue [title]` | Create a follow-up issue and link it |
+
+To tie a task to an issue, put the ID in brackets in `plan.md`, such as `- [ ] Retry on timeout [PROJ-42]`. Linked issues also change how [finished work](#finishing) is delivered.
+
+Other extensions can add a tracker by emitting `workstreams:register-tracker` on `pi.events` with an `IssueTrackerAdapter`, defined in `src/core/trackers/types.ts`.
 
 ## Status Cards
 
