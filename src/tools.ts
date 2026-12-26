@@ -39,6 +39,7 @@ import {
 } from "./core/trackers/types.ts";
 import { finishWorktrees } from "./core/finish.ts";
 import { createWorktrees, formatWorktree, listWorktrees, type WorkstreamWorktree } from "./core/worktrees.ts";
+import { describeReviewComments, readReviewComments } from "./core/review.ts";
 import { archiveAndCleanUp, describeArchive } from "./ui/archive.ts";
 import { userDialogs } from "./ui/dialogs.ts";
 import { wasStartedByAgent } from "./launch/environment.ts";
@@ -732,9 +733,13 @@ export function registerWorkstreamTool(
 
         case "validate": {
           const { ws } = resolveTargetWorkstream(store, params.slug);
+          const comments = readReviewComments(ws);
+          const review = comments.length > 0
+            ? `\n\nThe user has ${describeReviewComments(comments)}. Leave them in place until the user asks you to handle them.`
+            : "";
           if (ws.drift.length === 0) {
             return {
-              content: [{ type: "text", text: `Workstream \`${ws.slug}\` (${ws.schemaVersion}) passed validation with 0 findings.` }],
+              content: [{ type: "text", text: `Workstream \`${ws.slug}\` (${ws.schemaVersion}) passed validation with 0 findings.${review}` }],
               details: {
                 action: "validate",
                 slug: ws.slug,
@@ -747,7 +752,7 @@ export function registerWorkstreamTool(
             (d) => `- [${d.severity.toUpperCase()}] (${d.file}) ${d.message}${d.fixable ? " [fixable]" : ""}`,
           );
           return {
-            content: [{ type: "text", text: `Validation findings for \`${ws.slug}\`:\n${lines.join("\n")}` }],
+            content: [{ type: "text", text: `Validation findings for \`${ws.slug}\`:\n${lines.join("\n")}${review}` }],
             details: {
               action: "validate",
               slug: ws.slug,

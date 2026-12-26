@@ -9,6 +9,7 @@ import {
   todayIsoDate,
 } from "../config.ts";
 import { withFileLock } from "../file-lock.ts";
+import { findReviewComments, stripComments } from "../review.ts";
 import { parseFrontmatter, upsertFrontmatter, type FrontmatterData } from "./frontmatter.ts";
 import type {
   FileMutationRunner,
@@ -620,16 +621,17 @@ export async function addTaskToPlan(
     const fmLineOffset = parsed.hasFrontmatter
       ? raw.slice(0, raw.indexOf("\n---", 4) + 5).split("\n").length - 1
       : 0;
+    const uncommented = stripComments(parsed.body).split("\n");
     const headingIdx = Math.max(0, phase.headingLine! - 1);
 
     // Find insertion point: right after the last task in this phase, or before `**Exit gate:**` / next heading
     let insertIdx = headingIdx + 1;
     let lastTaskIdx = -1;
     while (insertIdx < lines.length) {
-      const t = lines[insertIdx]!.trim();
+      const t = uncommented[insertIdx]!.trim();
       if (/^#{2,3}\s+/.test(t) || t === "---") break;
       if (/^\*\*Exit gate:?\*\*/i.test(t)) break;
-      if (/^\s*(?:[-*+]|\d+\.)\s+\[[ xX]\]/.test(lines[insertIdx]!)) {
+      if (/^\s*(?:[-*+]|\d+\.)\s+\[[ xX]\]/.test(uncommented[insertIdx]!)) {
         lastTaskIdx = insertIdx;
       }
       insertIdx++;
@@ -769,7 +771,10 @@ export async function updateHandoff(
   ].join("\n");
 
   await mutate(ws.files.handoffPath, async () => {
-    await writeFile(ws.files.handoffPath, content, "utf8");
+    // The user's review comments must outlast the text that they are about.
+    const previous = existsSync(ws.files.handoffPath) ? await readFile(ws.files.handoffPath, "utf8") : "";
+    const comments = findReviewComments(previous, "handoff.md").map((c) => `\n${c.raw}\n`);
+    await writeFile(ws.files.handoffPath, content + comments.join(""), "utf8");
   });
 }
 

@@ -14,6 +14,7 @@ import {
   syncWorkstreamDocs,
 } from "./core/schema/writer.ts";
 import { formatPresenceLabel } from "./core/presence.ts";
+import { buildReviewPrompt, describeReviewComments, readReviewComments } from "./core/review.ts";
 import type { WorkstreamSessionStore } from "./state/session.ts";
 import { draftStatusComment, type TrackerRuntime } from "./core/trackers/types.ts";
 import { openAllProjectsDashboard, openSidePaneFromPi } from "./ui/all-projects.ts";
@@ -34,6 +35,7 @@ const SUBCOMMANDS: Array<{ value: string; description: string }> = [
   { value: "log", description: "Append a dated progress entry to status.md" },
   { value: "sync", description: "Reconcile plan/context/handoff/index headers & overview" },
   { value: "lint", description: "Validate active workstream format & cross-file drift" },
+  { value: "review", description: "Send your review comments in the workstream's documents to the agent" },
   { value: "migrate", description: "Upgrade a legacy workstream to canonical workstream/v1" },
   { value: "handoff", description: "Ask the agent to refresh handoff.md & sync docs" },
   { value: "archive", description: "Move active workstream to completed/" },
@@ -75,7 +77,7 @@ function sendOrQueueAgentPrompt(pi: ExtensionAPI, ctx: ExtensionCommandContext, 
 
 export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSessionStore): void {
   pi.registerCommand("ws", {
-    description: "Workstream dashboard & commands (/ws [all|use|start|off|new|root|init|log|sync|lint|migrate|handoff|archive|link|pull|reconcile|publish|issue|who])",
+    description: "Workstream dashboard & commands (/ws [all|use|start|off|new|root|init|log|sync|lint|review|migrate|handoff|archive|link|pull|reconcile|publish|issue|who])",
     getArgumentCompletions(argumentPrefix: string): AutocompleteItem[] | null {
       const parts = argumentPrefix.split(/\s+/);
       const snap = store.getSnapshot();
@@ -94,6 +96,7 @@ export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSe
         sub === "archive" ||
         sub === "migrate" ||
         sub === "lint" ||
+        sub === "review" ||
         sub === "sync" ||
         sub === "reconcile"
       ) {
@@ -357,12 +360,39 @@ export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSe
             ctx.ui.notify("No workstream selected to validate.", "warning");
             return;
           }
-          if (ws.drift.length === 0) {
+          const comments = readReviewComments(ws);
+          const findings = [
+            ...ws.drift.map((d) => `[${d.severity}] ${d.file}: ${d.message}`),
+            ...comments.map((c) => `[review] ${c.file}:${c.line}: ${c.text}`),
+          ];
+          if (findings.length === 0) {
             ctx.ui.notify(`${ws.slug} (${ws.schemaVersion}): clean — 0 findings`, "info");
             return;
           }
-          const summary = ws.drift.map((d) => `[${d.severity}] ${d.file}: ${d.message}`).join("\n");
-          ctx.ui.notify(`${ws.slug}: ${ws.drift.length} finding(s)\n${summary}`, "warning");
+          ctx.ui.notify(`${ws.slug}: ${findings.length} finding(s)\n${findings.join("\n")}`, "warning");
+          return;
+        }
+
+        case "review": {
+          const snap = store.getSnapshot();
+          const ws = rest ? snap.workstreams.find((w) => w.slug === rest) : snap.activeWorkstream;
+          if (!ws) {
+            ctx.ui.notify(rest ? `Workstream "${rest}" not found.` : "Bind a workstream first (`/ws use <slug>`).", "warning");
+            return;
+          }
+          const comments = readReviewComments(ws);
+          if (comments.length === 0) {
+            ctx.ui.notify(`${ws.slug} has no review comments. Write them in its files as <!-- review: your comment -->`, "info");
+            return;
+          }
+          try {
+            const prompt = buildReviewPrompt(ws, comments, ctx.cwd);
+            // A prompt from the settings can be a Pi prompt template.
+            pi.sendUserMessage(prompt, { deliverAs: "followUp", expandPromptTemplates: true });
+            ctx.ui.notify(`Sent ${describeReviewComments(comments)} to the agent`, "info");
+          } catch (err) {
+            ctx.ui.notify(err instanceof Error ? err.message : String(err), "error");
+          }
           return;
         }
 
@@ -631,7 +661,7 @@ export function registerWorkstreamCommands(pi: ExtensionAPI, store: WorkstreamSe
             return;
           }
           ctx.ui.notify(
-            `Unknown /ws subcommand '${sub}'. Run /ws to open the dashboard, or /ws use|start|off|new|log|sync|lint|migrate|handoff|archive|link|pull|publish|issue.`,
+            `Unknown /ws subcommand '${sub}'. Run /ws to open the dashboard, or /ws use|start|off|new|log|sync|lint|review|migrate|handoff|archive|link|pull|publish|issue.`,
             "warning",
           );
         }

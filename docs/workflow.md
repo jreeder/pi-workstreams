@@ -69,6 +69,14 @@ Review `context.md` and `plan.md` before the work starts:
 - A phase is complete when all its tasks are checked. Progress and reports to other sessions are based on that, so split phases at points that can be verified.
 - Work that can be done independently and in parallel should be a separate workstream.
 
+To give feedback, write comments into the files, next to the text they are about:
+
+```markdown
+- [ ] `P1.2` Limit retries to 3 <!-- review: why 3? -->
+```
+
+Save the files, then run `/ws review`. The agent gets all comments with instructions to answer or apply them and to remove the ones it has handled. Repeat this until you have no more comments. It works at any later point too. See [Review comments](../README.md#review-comments).
+
 ## 3. Work on it
 
 A session is bound to one workstream at a time. To bind one:

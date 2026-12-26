@@ -7,6 +7,7 @@ export * from "./file-lock.ts";
 export * from "./finish.ts";
 export * from "./presence.ts";
 export * from "./projects.ts";
+export * from "./review.ts";
 export * from "./schema/frontmatter.ts";
 export * from "./schema/model.ts";
 export * from "./schema/parser.ts";

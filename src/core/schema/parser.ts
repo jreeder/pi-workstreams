@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { titleFromSlug } from "../config.ts";
+import { stripComments } from "../review.ts";
 import { parseFrontmatter, type FrontmatterData } from "./frontmatter.ts";
 import type {
   IssueLink,
@@ -344,7 +345,8 @@ export function parsePlanMarkdown(planContent: string): {
   inlineIssueKeys: string[];
   hasManagedOverview: boolean;
 } {
-  const normalized = planContent.replace(/\r\n/g, "\n");
+  const withMarkers = planContent.replace(/\r\n/g, "\n");
+  const normalized = stripComments(withMarkers);
   const lines = normalized.split("\n");
   const overviewRows = parsePhaseOverviewTable(normalized);
   const overviewByNumber = new Map<string, ParsedOverviewRow>();
@@ -523,8 +525,8 @@ export function parsePlanMarkdown(planContent: string): {
   }
 
   const hasManagedOverview =
-    normalized.includes("<!-- workstream:phase-overview:begin -->") &&
-    normalized.includes("<!-- workstream:phase-overview:end -->");
+    withMarkers.includes("<!-- workstream:phase-overview:begin -->") &&
+    withMarkers.includes("<!-- workstream:phase-overview:end -->");
 
   return {
     phases,
@@ -742,11 +744,11 @@ export function parseWorkstreamDirectory(
       : undefined);
 
   const goalSummary = rawContext
-    ? extractSectionFirstParagraph(ctxFm.body, /^##\s+(?:Goal(?:\s*&\s*Scope)?|Scope|Overview)\b/i)
+    ? extractSectionFirstParagraph(stripComments(ctxFm.body), /^##\s+(?:Goal(?:\s*&\s*Scope)?|Scope|Overview)\b/i)
     : undefined;
 
   const handoffNextAction = rawHandoff
-    ? extractSectionFirstParagraph(handoffFm.body, /^##\s+(?:Exact Next Action|Next Action|Next Steps?)\b/i)
+    ? extractSectionFirstParagraph(stripComments(handoffFm.body), /^##\s+(?:Exact Next Action|Next Action|Next Steps?)\b/i)
     : undefined;
   const nextAction = handoffNextAction ?? latestStatus?.nextStep;
 

@@ -25,6 +25,7 @@ export function renderWorkstreamWidgetLines(
     expanded: boolean;
     unsyncedCodeEdits: number;
     trackerDriftCount: number;
+    reviewCommentCount?: number;
     activeSessionCount?: number;
     hasSideAgent?: boolean;
     toggleShortcutHint?: string;
@@ -36,6 +37,7 @@ export function renderWorkstreamWidgetLines(
     expanded,
     unsyncedCodeEdits,
     trackerDriftCount,
+    reviewCommentCount = 0,
     activeSessionCount = 0,
     hasSideAgent = false,
     toggleShortcutHint = "Alt+Shift+W",
@@ -61,6 +63,7 @@ export function renderWorkstreamWidgetLines(
   }
   if (driftCount > 0) badges.push(theme.fg("warning", `⚠${driftCount}`));
   if (trackerDriftCount > 0) badges.push(theme.fg("warning", `⇅${trackerDriftCount}`));
+  if (reviewCommentCount > 0) badges.push(theme.fg("accent", `✎${reviewCommentCount}`));
   if (unsyncedCodeEdits >= 3) badges.push(theme.fg("warning", "● unsynced"));
 
   const currentPhaseSummary = ws.progress.currentPhase
@@ -228,6 +231,7 @@ export class WorkstreamWidgetController {
                 expanded: this.expanded,
                 unsyncedCodeEdits: latest.unsyncedCodeEdits,
                 trackerDriftCount,
+                reviewCommentCount: latest.reviewCommentCount,
                 activeSessionCount: activeSessions.length,
                 hasSideAgent: activeSessions.some((e) => e.kind === "side-agent"),
                 toggleShortcutHint: this.toggleShortcutHint,

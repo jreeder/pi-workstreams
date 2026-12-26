@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- Tasks and phases inside HTML comments no longer count as part of the plan.
 - A session whose subagents (pi-subagents) are still running after its own run ended shows as `working` instead of `idle`, in the dashboards and in Rex. herdr needs a build newer than 0.9.5 for this.
 - A `.pi/workstreams.json` without `root` now finds the usual folders, such as `workstreams/`. Before, it always meant `project_docs/workstreams`.
 - Sessions that update `active/README.md` at the same time no longer drop each other's entries. Updates take a cross-process lock in `~/.pi/ws/locks/`, and a lock left by a crashed session is cleared automatically.
@@ -22,6 +23,7 @@
 
 ### Added
 
+- `/ws review` sends the comments that you wrote into a workstream's files, as `<!-- review: ... -->` or `<! ... >`, to the agent with instructions for handling them. The widget and footer show how many are open. `workstreams.reviewPrompt` in `~/.pi/agent/settings.json` replaces the instructions.
 - A [workflow guide](docs/workflow.md), and a reference of all commands, keys and settings in the README.
 - A session that an agent starts reports back to the session of that agent when it completes a phase of its plan, fails or is blocked. The `workstream` tool can also check on the other sessions of a project (`session_status`), wait for them (`session_wait`) and send a report (`report`). Restart running sessions after updating.
 - `p` in the `ws` dashboard sends a prompt to a running session. A session that is working gets it when its run ends.

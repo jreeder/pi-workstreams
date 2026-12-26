@@ -1,6 +1,6 @@
 import { basename, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { discoverWorkstreamsConfig, loadLaunchCommand, loadStartPrompt } from "../core/config.ts";
+import { discoverWorkstreamsConfig, fillPrompt, loadLaunchCommand, loadStartPrompt } from "../core/config.ts";
 import { findWorkstreamBySlug } from "../core/schema/parser.ts";
 import { StatusCardStore, type ListedStatusCard } from "../core/status/cards.ts";
 import { describePlace, listWorkstreamWindows, managerOf, selectManager, type ManagedWindow } from "../mux/index.ts";
@@ -46,11 +46,7 @@ function buildFirstPrompt(slug: string, options: StartOptions): string | undefin
   const template = loadStartPrompt();
   if (!options.task && !template && !options.startedByAgent) return undefined;
   const task = options.task ?? `Pick up workstream ${slug} and start work on its next open task.`;
-  if (!template) return task;
-  // Pi splits a template's arguments like a shell, so quotes in a quoted task need escaping.
-  return template.replace(/"\{\{task\}\}"|\{\{task\}\}/g, (match) =>
-    match.startsWith('"') ? `"${task.replaceAll('"', '\\"')}"` : task,
-  );
+  return template ? fillPrompt(template, "task", task) : task;
 }
 
 /**
