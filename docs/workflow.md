@@ -104,7 +104,13 @@ The agent updates `handoff.md` and `status.md`, and syncs the other files. In th
 
 ## 5. Finish and archive
 
-Review the changes. If the work was done in [worktrees](#worktrees), tell the agent:
+Review the changes. To do that in a terminal review tool, such as [tuicr](https://github.com/agavra/tuicr) or [hunk](https://github.com/modem-dev/hunk), tell the agent:
+
+> I want to review the changes in tuicr.
+
+The agent opens the tool, or gives you the command for each repo. Write your comments in the tool, then tell the agent that you are done. It reads the comments, answers or applies them, and reports on each. Keep hunk open until the agent has read them, because it doesn't save them.
+
+If the work was done in [worktrees](#worktrees), tell the agent:
 
 > Commit the changes and finish the workstream.
 
