@@ -11,6 +11,7 @@ export function formatFooterBadge(
   hasConfig: boolean,
   trackerDriftCount: number,
   theme: ExtensionContext["ui"]["theme"],
+  reviewCommentCount = 0,
 ): string | undefined {
   if (!ws) {
     if (!hasConfig) return undefined;
@@ -47,6 +48,10 @@ export function formatFooterBadge(
     parts.push(theme.fg("warning", ` ⇅${trackerDriftCount}`));
   }
 
+  if (reviewCommentCount > 0) {
+    parts.push(theme.fg("accent", ` ✎${reviewCommentCount}`));
+  }
+
   return parts.join("");
 }
 
@@ -70,6 +75,7 @@ export function applyWorkstreamStatusAndTitle(
     Boolean(snap.config),
     trackerDriftCount,
     ctx.ui.theme,
+    snap.reviewCommentCount,
   );
   ctx.ui.setStatus(WORKSTREAM_STATUS_KEY, badge);
   if (snap.activeWorkstream) {

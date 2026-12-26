@@ -2,6 +2,7 @@ import { watch, type FSWatcher } from "node:fs";
 import { basename, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { buildDefaultConfigForRoot, discoverWorkstreamsConfig } from "../core/config.ts";
+import { readReviewComments } from "../core/review.ts";
 import type { Workstream, WorkstreamsProjectConfig } from "../core/schema/model.ts";
 import { findWorkstreamBySlug, listWorkstreams } from "../core/schema/parser.ts";
 import { runEndedAt, type ContextUse, type SessionStatus, type StatusCard, type WaitingFor } from "../core/status/cards.ts";
@@ -33,6 +34,8 @@ export interface SessionStoreSnapshot {
   config: WorkstreamsProjectConfig | null;
   boundSlug: string | null;
   activeWorkstream: Workstream | null;
+  /** In the documents of the active workstream. */
+  reviewCommentCount: number;
   workstreams: Workstream[];
   unsyncedCodeEdits: number;
 }
@@ -204,6 +207,7 @@ export class WorkstreamSessionStore {
   private config: WorkstreamsProjectConfig | null = null;
   private boundSlug: string | null = null;
   private activeWorkstream: Workstream | null = null;
+  private reviewCommentCount = 0;
   private workstreams: Workstream[] = [];
   private lastEpochKey: string | null = null;
   private pendingTailNotice: { slug: string | null; epochKey: string } | null = null;
@@ -393,6 +397,7 @@ export class WorkstreamSessionStore {
       config: this.config,
       boundSlug: this.boundSlug,
       activeWorkstream: this.activeWorkstream,
+      reviewCommentCount: this.reviewCommentCount,
       workstreams: this.workstreams,
       unsyncedCodeEdits: this.unsyncedCodeEdits,
     };
@@ -593,6 +598,7 @@ export class WorkstreamSessionStore {
     if (!this.config) {
       this.workstreams = [];
       this.activeWorkstream = null;
+      this.reviewCommentCount = 0;
       if (emitUpdate) this.emit();
       return;
     }
@@ -604,6 +610,7 @@ export class WorkstreamSessionStore {
     } else {
       this.activeWorkstream = null;
     }
+    this.reviewCommentCount = this.activeWorkstream ? readReviewComments(this.activeWorkstream).length : 0;
     if (emitUpdate) this.emit();
   }
 

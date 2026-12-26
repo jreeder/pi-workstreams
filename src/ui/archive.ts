@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { Workstream, WorkstreamsProjectConfig } from "../core/schema/model.ts";
+import { describeReviewComments, readReviewComments } from "../core/review.ts";
 import { archiveWorkstream } from "../core/schema/writer.ts";
 import { listWorktrees, removeWorktrees } from "../core/worktrees.ts";
 import type { WorkstreamSessionStore } from "../state/session.ts";
@@ -7,9 +8,11 @@ import type { WorkstreamSessionStore } from "../state/session.ts";
 /** What the user confirms before a workstream is archived. */
 export function describeArchive(config: WorkstreamsProjectConfig, ws: Workstream): string {
   const move = `Moves active/${ws.slug} -> completed/${ws.slug} and removes it from active/README.md.`;
+  const comments = readReviewComments(ws);
+  const open = comments.length > 0 ? ` It still has ${describeReviewComments(comments)}.` : "";
   const repos = listWorktrees(config, ws.slug).map((w) => w.repo);
-  if (repos.length === 0) return move;
-  return `${move} Also deletes its worktrees (${repos.join(", ")}), including files ignored by git. Branches stay, and so do worktrees with uncommitted changes.`;
+  if (repos.length === 0) return `${move}${open}`;
+  return `${move} Also deletes its worktrees (${repos.join(", ")}), including files ignored by git. Branches stay, and so do worktrees with uncommitted changes.${open}`;
 }
 
 /** Archives a workstream, cleans up after it, and says what happened. */

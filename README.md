@@ -101,6 +101,31 @@ New files use the `workstream/v1` templates, which have YAML frontmatter and a g
 
 To use your own templates, put any of `context.md`, `plan.md`, `status.md`, `handoff.md` and `records-readme.md` in `.pi/workstreams/templates/`. Start from the ones in [`templates/`](templates).
 
+### Review comments
+
+You can comment on a plan, or on any other Markdown file in the workstream's folder, in your editor:
+
+```markdown
+- [ ] `P1.2` Limit retries to 3 <!-- review: why 3? -->
+```
+
+`/ws review` sends all comments to the agent, with their files, lines and headings, and with instructions. The agent answers questions, makes the changes you ask for, records decisions in `context.md`, and removes each comment that it has handled. It leaves a comment in the file if it is unclear or it disagrees, and says so. It doesn't start the implementation.
+
+| Syntax | Notes |
+| :--- | :--- |
+| `<!-- review: text -->` | Hidden when the Markdown is rendered. Can have several lines |
+| `<! text >` | Shorter, but usually shown as text when rendered. Can't contain `>` or a blank line |
+
+- Other HTML comments aren't sent, and neither are comments in code.
+- Tasks inside a comment don't count as tasks of the plan.
+- `/ws lint` lists the open comments, and `/ws archive` names them before you confirm.
+
+To use your own instructions, set `reviewPrompt` in `~/.pi/agent/settings.json`. It replaces the built-in ones, and must contain `{{comments}}`, the numbered list of comments. It can also call a Pi prompt template:
+
+```json
+{ "workstreams": { "reviewPrompt": "/review-docs \"{{comments}}\"" } }
+```
+
 ## Commands and shortcuts
 
 ### In Pi
@@ -120,13 +145,14 @@ To use your own templates, put any of `context.md`, `plan.md`, `status.md`, `han
 | `/ws log <note>` | Add a dated entry to `status.md` |
 | `/ws handoff` | Ask the agent to update `handoff.md` and `status.md`, and sync |
 | `/ws sync [slug]` | Update dates, lifecycle, phase overview and index |
-| `/ws lint [slug]` | List format problems and drift between files |
+| `/ws lint [slug]` | List format problems, drift between files and open review comments |
+| `/ws review [slug]` | Send your [review comments](#review-comments) to the agent |
 | `/ws migrate [slug]` | Upgrade an older workstream to `workstream/v1` |
 | `/ws archive [slug]` | Move a workstream to `completed/`, and delete its [worktrees](#worktrees) |
 | `/ws link`, `pull`, `reconcile`, `publish`, `issue` | Work with [issue trackers](#issue-trackers) |
 | `/ws who` | Show the sessions and `pi-side-agents` bound to workstreams of this project |
 
-A bound session also shows its workstream in the footer, the terminal title and a progress widget below the editor. In the footer and the widget, `⚠2` means 2 drift findings, and `⇅2` means 2 differences with the issue tracker. The widget shows `● unsynced` after three file edits without an update to the workstream.
+A bound session also shows its workstream in the footer, the terminal title and a progress widget below the editor. In the footer and the widget, `⚠2` means 2 drift findings, `⇅2` means 2 differences with the issue tracker, and `✎2` means 2 open [review comments](#review-comments). The widget shows `● unsynced` after three file edits without an update to the workstream.
 
 ### In a shell
 
@@ -213,6 +239,7 @@ These are read only from `~/.pi/agent/settings.json`, so that a cloned repo can'
 | `sessionManager` | `"auto"` | [Where new sessions open](#starting-workstreams): `"tmux"`, `"herdr"` or `"rex"` |
 | `launchCommand` | `["pi"]` | [How Pi is started](#starting-workstreams) in new sessions |
 | `startPrompt` | none | [A prompt around the task](#starting-workstreams) of each new session |
+| `reviewPrompt` | built in | [The instructions](#review-comments) that `/ws review` sends |
 | `notify` | `true` | [Notifications](#notifications) |
 | `linkWs` | `true` | [Link the `ws` command](#the-ws-shell-command) |
 

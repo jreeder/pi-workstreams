@@ -49,6 +49,7 @@ interface RawWorkstreamsSettingsBlock {
   autoInjectContext?: unknown;
   launchCommand?: unknown;
   startPrompt?: unknown;
+  reviewPrompt?: unknown;
   linkWs?: unknown;
   sessionManager?: unknown;
   finish?: unknown;
@@ -279,6 +280,23 @@ export function loadStartPrompt(agentDir: string = getAgentConfigDir()): string 
   if (prompt === undefined) return undefined;
   if (typeof prompt === "string" && prompt.includes("{{task}}")) return prompt;
   throw new Error('"workstreams.startPrompt" in settings.json must be a string that contains {{task}}.');
+}
+
+/** Replaces the built-in prompt of `/ws review`. Read only from the user's own settings, for the same reason as `loadLaunchCommand`. */
+export function loadReviewPrompt(agentDir: string = getAgentConfigDir()): string | undefined {
+  const prompt = extractSettingsBlock(join(agentDir, "settings.json"))?.reviewPrompt;
+  if (prompt === undefined) return undefined;
+  if (typeof prompt === "string" && prompt.includes("{{comments}}")) return prompt;
+  throw new Error('"workstreams.reviewPrompt" in settings.json must be a string that contains {{comments}}.');
+}
+
+/** Puts a value in place of `{{name}}` in a prompt from the settings. */
+export function fillPrompt(template: string, name: string, value: string): string {
+  // Pi splits a prompt template's arguments like a shell, so quotes in a quoted value need escaping.
+  return template
+    .split(`"{{${name}}}"`)
+    .map((part) => part.replaceAll(`{{${name}}}`, () => value))
+    .join(`"${value.replaceAll('"', '\\"')}"`);
 }
 
 /** Where new sessions open. Undefined means the session manager that the caller runs in. */
