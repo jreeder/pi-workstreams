@@ -163,6 +163,8 @@ The list of this project's workstreams is on the left, and the files of the sele
 
 The agent uses a single tool, `workstream`. The bundled [skill](skills/workstreams/SKILL.md) tells it how and when to use it. You can ask for any of these actions in plain language, for example "add a phase for the migration" or "what is left on this workstream?".
 
+A second skill, [`review-tools`](skills/review-tools/SKILL.md), tells the agent how to have you review code changes in [tuicr](https://github.com/agavra/tuicr), [hunk](https://github.com/modem-dev/hunk) or a similar tool, and how to handle your comments. Pi loads it when you ask for such a review, or with `/skill:review-tools`. The tools themselves aren't included.
+
 | Actions | Use |
 | :--- | :--- |
 | `list`, `inspect`, `select` | Find a workstream, read a summary of it, bind the session |
